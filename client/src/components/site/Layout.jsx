@@ -18,7 +18,6 @@ const NAV = [
   { to: '/products', label: 'Products' },
   { to: '/portfolio', label: 'Portfolio' },
   { to: '/careers', label: 'Careers' },
-  { to: '/blog', label: 'Blog' },
   { to: '/community', label: 'Community' },
   { to: '/contact', label: 'Contact' },
 ];
