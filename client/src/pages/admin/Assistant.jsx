@@ -260,29 +260,84 @@ export function Assistant() {
   );
 }
 
-/* ------------------------------------------------------------------ knowledge base notes */
+/* ------------------------------------------------------------------ knowledge base */
+function KnowledgeOverview() {
+  const { user } = useAuth();
+  const [data, setData] = useState(null);
+  const [showText, setShowText] = useState(false);
+  const load = () => api.get('/ai/knowledge').then(({ data: d }) => setData(d)).catch((e) => toast.error(errMsg(e)));
+  useEffect(() => { load(); }, []);
+
+  return (
+    <div className="mb-8">
+      <PageHeader
+        title="AI Knowledge Base"
+        subtitle="Everything the AI assistant knows and uses when answering or creating documents"
+        icon={BookOpen}
+        actions={<Link to="/admin/ai" className="btn-primary"><Sparkles className="h-4 w-4" /> Open AI Chat</Link>}
+      />
+      {!data ? (
+        <div className="flex justify-center py-10"><Spinner /></div>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {data.sources.map((s) => {
+              const canOpen = !s.admin || user.role === 'admin';
+              const body = (
+                <>
+                  <p className="text-2xl font-bold text-navy-900">{s.count}</p>
+                  <p className="text-sm text-slate-500">{s.label}</p>
+                </>
+              );
+              const cls = 'card block p-4 transition';
+              if (!canOpen) return <div key={s.key} className={cls}>{body}</div>;
+              return s.link.startsWith('#')
+                ? <a key={s.key} href={s.link} className={cn(cls, 'hover:border-brand-300')}>{body}</a>
+                : <Link key={s.key} to={s.link} className={cn(cls, 'hover:border-brand-300')}>{body}</Link>;
+            })}
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            Company details come from Settings. To change what the AI knows, edit the source (services, catalogue, FAQs…) or add a custom note below – changes apply to the next message.
+          </p>
+          <div className="card mt-4">
+            <button className="flex w-full items-center justify-between px-5 py-3 text-left text-sm font-medium text-navy-900" onClick={() => setShowText((v) => !v)}>
+              <span>Preview the knowledge the AI reads ({Math.round(data.text.length / 1000)}k characters)</span>
+              <span className="text-brand-600">{showText ? 'Hide' : 'Show'}</span>
+            </button>
+            {showText && <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap border-t border-slate-100 px-5 py-4 text-xs leading-relaxed text-slate-700">{data.text}</pre>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function AiKnowledge() {
   return (
-    <ResourcePage
-      resource="ai_knowledge"
-      title="AI Knowledge Base"
-      subtitle="Extra facts, pricing rules and policies the AI assistant should know. Services, products, FAQs, pricing plans, the items catalogue, clients and billing are already included automatically."
-      icon={BookOpen}
-      columns={[
-        { key: 'title', label: 'Title', render: (r) => <div><p className="font-medium text-navy-900">{r.title}</p><p className="max-w-xl truncate text-xs text-slate-500">{r.content}</p></div> },
-        { key: 'category', label: 'Category' },
-        { key: 'sort_order', label: 'Order' },
-        { key: 'status', label: 'Status' },
-      ]}
-      fields={[
-        { name: 'title', label: 'Title', required: true, placeholder: 'e.g. Website pricing rules' },
-        { name: 'category', label: 'Category', placeholder: 'Pricing, Policy, Process…' },
-        { name: 'content', label: 'Content', type: 'textarea', rows: 10, span: 2, required: true, placeholder: 'e.g. Static website: ₹8,000 for up to 5 pages, ₹1,000 per extra page. Always add 1 year hosting (₹3,000) and .com domain (₹999) unless the client has their own.' },
-        { name: 'sort_order', label: 'Sort order', type: 'number' },
-        { name: 'status', label: 'Status', type: 'select', options: ['active', 'inactive'], noEmpty: true },
-      ]}
-      defaults={{ status: 'active', sort_order: 0 }}
-      createLabel="Add note"
-    />
+    <div>
+      <KnowledgeOverview />
+      <div id="notes" className="scroll-mt-20">
+        <ResourcePage
+          resource="ai_knowledge"
+          title="Custom knowledge notes"
+          subtitle="Pricing rules, packages, policies and anything else the AI should follow"
+          columns={[
+            { key: 'title', label: 'Title', render: (r) => <div><p className="font-medium text-navy-900">{r.title}</p><p className="max-w-xl truncate text-xs text-slate-500">{r.content}</p></div> },
+            { key: 'category', label: 'Category' },
+            { key: 'sort_order', label: 'Order' },
+            { key: 'status', label: 'Status' },
+          ]}
+          fields={[
+            { name: 'title', label: 'Title', required: true, placeholder: 'e.g. Website pricing rules' },
+            { name: 'category', label: 'Category', placeholder: 'Pricing, Policy, Process…' },
+            { name: 'content', label: 'Content', type: 'textarea', rows: 10, span: 2, required: true, placeholder: 'e.g. Static website: ₹8,000 for up to 5 pages, ₹1,000 per extra page. Always add 1 year hosting (₹3,000) and .com domain (₹999) unless the client has their own.' },
+            { name: 'sort_order', label: 'Sort order', type: 'number' },
+            { name: 'status', label: 'Status', type: 'select', options: ['active', 'inactive'], noEmpty: true },
+          ]}
+          defaults={{ status: 'active', sort_order: 0 }}
+          createLabel="Add note"
+        />
+      </div>
+    </div>
   );
 }
