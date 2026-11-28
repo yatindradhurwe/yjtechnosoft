@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Image, Briefcase, FileText, MessageSquareQuote, Users, Building2, Cpu, BarChart3, BadgeIndianRupee, HelpCircle, FileStack,
   Inbox, Mail, Receipt, FileSpreadsheet, Wallet, Package, Server, CreditCard, UserCog, CalendarCheck, CalendarOff, PartyPopper, Banknote, Network,
   BadgeCheck, CalendarRange, Megaphone, UserPlus, ClipboardList, FileSignature, FolderKanban, ListTodo, NotebookPen, Settings, Shield, Bell, LogOut,
-  Menu, X, ChevronDown, UserCircle, ExternalLink, Clock, Layers, FolderLock, Rocket, Send, LayoutTemplate, MailX, MessagesSquare } from 'lucide-react';
+  Menu, X, ChevronDown, UserCircle, ExternalLink, Clock, Layers, FolderLock, Rocket, Send, LayoutTemplate, MailX, MessagesSquare, Sparkles, BookOpen } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSite } from '../context/SiteContext';
 import { asset, cn } from '../lib/utils';
@@ -23,6 +23,14 @@ export const NAV = [
       { label: 'Daily Reports', to: '/admin/my/reports', icon: NotebookPen },
       { label: 'My Payslips', to: '/admin/my/payslips', icon: Banknote },
       { label: 'My Letters', to: '/admin/my/letters', icon: FileSignature },
+    ],
+  },
+  {
+    group: 'AI Assistant',
+    roles: ['accounts'],
+    items: [
+      { label: 'AI Chat', to: '/admin/ai', icon: Sparkles },
+      { label: 'AI Knowledge Base', to: '/admin/ai-knowledge', icon: BookOpen },
     ],
   },
   {

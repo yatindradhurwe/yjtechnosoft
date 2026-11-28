@@ -17,7 +17,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const all = await getSettings(true);
     if (req.user.role !== 'admin') {
-      ['smtp_pass', 'sms_api_key', 'twilio_token', 'whatsapp_token', 'fcm_service_account', 'vapid_private_key'].forEach((k) => delete all[k]);
+      ['smtp_pass', 'sms_api_key', 'twilio_token', 'whatsapp_token', 'fcm_service_account', 'vapid_private_key', 'anthropic_api_key'].forEach((k) => delete all[k]);
     }
     res.json(all);
   })

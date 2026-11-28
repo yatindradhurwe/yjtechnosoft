@@ -11,6 +11,7 @@ import { Settings, Users, Logs, Profile } from './pages/admin/System';
 import { NotFound } from './pages/site/Pages';
 import { Contracts, ContractForm, ContractTemplates, Vault, ProjectView } from './pages/admin/Contracts';
 import CommunityAdmin from './pages/admin/Community';
+import { Assistant, AiKnowledge } from './pages/admin/Assistant';
 import { Campaigns, CampaignForm, CampaignView, EmailTemplates, Unsubscribes } from './pages/admin/Marketing';
 
 const ACC = ['accounts'];
@@ -48,6 +49,8 @@ export default function AdminRoutes() {
         <Route path="billing-items" element={guard(ACC, <BillingItems />)} />
         <Route path="expenses" element={guard(ACC, <Expenses />)} />
         <Route path="enquiries" element={guard(ACC, <Enquiries />)} />
+        <Route path="ai" element={guard(ACC, <Assistant />)} />
+        <Route path="ai-knowledge" element={guard(ACC, <AiKnowledge />)} />
 
         {/* contracts & vault */}
         <Route path="contracts" element={guard(ACC, <Contracts />)} />

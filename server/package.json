@@ -1,7 +1,7 @@
 {
   "name": "yjtechnosoft-server",
   "version": "1.0.0",
-  "description": "YJTechnosoft API \u2013 website CMS, billing, HR & notifications",
+  "description": "YJTechnosoft API – website CMS, billing, HR & notifications",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
@@ -13,6 +13,7 @@
   "author": "",
   "license": "UNLICENSED",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "axios": "^1.20.0",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Settings as SettingsIcon, Save, Shield, Bell, BellRing, Send, UserCircle, KeyRound, Plus, Pencil, Trash2, Mail, MessageSquare, MessageCircle } from 'lucide-react';
+import { Settings as SettingsIcon, Save, Shield, Bell, BellRing, Send, UserCircle, KeyRound, Plus, Pencil, Trash2, Mail, MessageSquare, MessageCircle, Sparkles } from 'lucide-react';
 import api, { errMsg } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
 import { useAuth } from '../../context/AuthContext';
@@ -85,7 +85,7 @@ const SECTIONS = {
     ],
   },
   integrations: {
-    label: 'Email / SMS / WhatsApp / Push',
+    label: 'Integrations (Email / SMS / WhatsApp / Push / AI)',
     groups: [
       {
         title: 'Email (SMTP)', icon: Mail, channel: 'email',
@@ -125,6 +125,13 @@ const SECTIONS = {
           },
           { name: 'notify_daily_reports', label: 'Notify HR when an employee submits a daily report', type: 'switch', default: 1 },
           { name: 'notify_attendance_flags', label: 'Notify HR on check-ins outside the geofence / mock location', type: 'switch', default: 1 },
+        ],
+      },
+      {
+        title: 'AI Assistant (Claude)', icon: Sparkles,
+        intro: 'Powers the AI Assistant chat (Billing › AI Assistant). Create a key at console.anthropic.com › API keys. Usage is billed by Anthropic to your account.',
+        fields: [
+          { name: 'anthropic_api_key', label: 'Anthropic API key', type: 'password', span: 2, placeholder: 'sk-ant-…' },
         ],
       },
     ],
@@ -172,7 +179,7 @@ function TestBox({ channel }) {
 export function Settings() {
   const { data, loading } = useFetch('/settings');
   const { reload: reloadSite } = useSite();
-  const [tab, setTab] = useState('company');
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(window.location.search).get('tab'); return t && SECTIONS[t] ? t : 'company'; });
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (data) setForm(data); }, [data]);
@@ -204,8 +211,8 @@ export function Settings() {
               <div className="grid gap-4 sm:grid-cols-2">
                 {g.fields.map((f) => <FormField key={f.name} field={f} value={form[f.name] ?? f.default} onChange={set} />)}
               </div>
-              <TestBox channel={g.channel} />
-              <p className="mt-2 text-xs text-slate-400">Save settings before testing.</p>
+              {g.channel && <TestBox channel={g.channel} />}
+              {g.channel && <p className="mt-2 text-xs text-slate-400">Save settings before testing.</p>}
             </div>
           ))}
         </div>

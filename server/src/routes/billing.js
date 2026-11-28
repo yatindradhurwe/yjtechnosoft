@@ -139,46 +139,46 @@ router.delete(
   })
 );
 
-router.post(
-  '/quotations/:id/convert',
-  asyncHandler(async (req, res) => {
-    const qt = await loadQuotation(req.params.id);
-    if (qt.invoice_id) throw new HttpError(400, 'Quotation already converted to an invoice');
-    const s = await getSettings();
-    const today = toDateStr();
-    const due = new Date();
-    due.setDate(due.getDate() + Number(s.invoice_due_days || 15));
-    const invId = await transaction(async (q) => {
-      const invoice_no = await nextNumber('invoice', new Date(), q);
-      const r = await q('INSERT INTO invoices SET ?', [
-        {
-          invoice_no,
-          client_id: qt.client_id,
-          quotation_id: qt.id,
-          project_id: qt.project_id || null,
-          invoice_date: today,
-          due_date: toDateStr(due),
-          subject: qt.subject,
-          subtotal: qt.subtotal,
-          discount: qt.discount,
-          tax_total: qt.tax_total,
-          total: qt.total,
-          notes: qt.notes,
-          terms: s.invoice_terms || null,
-          status: 'unpaid',
-          created_by: req.user.id,
-        },
-      ]);
-      for (const it of qt.items) {
-        const { id, quotation_id, ...rest } = it;
-        await q('INSERT INTO invoice_items SET ?', [{ ...rest, invoice_id: r.insertId }]);
-      }
-      await q("UPDATE quotations SET status = 'converted', invoice_id = ? WHERE id = ?", [r.insertId, qt.id]);
-      return r.insertId;
-    });
-    res.json(await loadInvoice(invId));
-  })
-);
+/** Quotation -> invoice (also used by the AI assistant) */
+async function convertQuotation(id, user) {
+  const qt = await loadQuotation(id);
+  if (qt.invoice_id) throw new HttpError(400, 'Quotation already converted to an invoice');
+  const s = await getSettings();
+  const today = toDateStr();
+  const due = new Date();
+  due.setDate(due.getDate() + Number(s.invoice_due_days || 15));
+  const invId = await transaction(async (q) => {
+    const invoice_no = await nextNumber('invoice', new Date(), q);
+    const r = await q('INSERT INTO invoices SET ?', [
+      {
+        invoice_no,
+        client_id: qt.client_id,
+        quotation_id: qt.id,
+        project_id: qt.project_id || null,
+        invoice_date: today,
+        due_date: toDateStr(due),
+        subject: qt.subject,
+        subtotal: qt.subtotal,
+        discount: qt.discount,
+        tax_total: qt.tax_total,
+        total: qt.total,
+        notes: qt.notes,
+        terms: s.invoice_terms || null,
+        status: 'unpaid',
+        created_by: user.id,
+      },
+    ]);
+    for (const it of qt.items) {
+      const { id, quotation_id, ...rest } = it;
+      await q('INSERT INTO invoice_items SET ?', [{ ...rest, invoice_id: r.insertId }]);
+    }
+    await q("UPDATE quotations SET status = 'converted', invoice_id = ? WHERE id = ?", [r.insertId, qt.id]);
+    return r.insertId;
+  });
+  return invId;
+}
+
+router.post('/quotations/:id/convert', asyncHandler(async (req, res) => res.json(await loadInvoice(await convertQuotation(req.params.id, req.user)))));
 
 // ============================================================ INVOICES
 router.get(
@@ -391,4 +391,4 @@ router.post(
 );
 
 module.exports = router;
-module.exports.computeTotals = computeTotals;
+Object.assign(module.exports, { computeTotals, saveQuotation, saveInvoice, convertQuotation });

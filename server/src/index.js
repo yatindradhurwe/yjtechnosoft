@@ -53,6 +53,7 @@ app.use('/api/recruitment', require('./routes/recruitment'));
 app.use('/api/contracts', require('./routes/contracts'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/marketing', marketing.router);
+app.use('/api/ai', require('./routes/ai'));
 app.use('/api', require('./routes/settings'));
 app.use('/api/admin', require('./routes/crud'));
 app.use('/api', notFound);

@@ -141,6 +141,14 @@ const resources = {
     roles: ACCOUNTS,
     readRoles: ['accounts', 'hr'],
   },
+  ai_knowledge: {
+    table: 'ai_knowledge',
+    fields: ['title', 'category', 'content', 'sort_order', 'status'],
+    search: ['title', 'category', 'content'],
+    filters: ['category'],
+    order: 'sort_order ASC, id ASC',
+    roles: ACCOUNTS,
+  },
   billing_items: {
     table: 'billing_items',
     fields: ['name', 'description', 'hsn_sac', 'unit', 'rate', 'tax_rate', 'status'],
