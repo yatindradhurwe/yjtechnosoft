@@ -62,3 +62,15 @@ export const waLink = (phone, text = '') => {
 };
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** GST place of supply – same rule as isInterState in server/src/utils/helpers.js */
+export function isInterState(settings, client) {
+  const code = (g) => (/^\d{2}[A-Z0-9]{13}$/i.test(String(g || '').trim()) ? String(g).trim().slice(0, 2) : '');
+  const ours = code(settings?.gstin);
+  const theirs = code(client?.gstin);
+  if (ours && theirs) return ours !== theirs;
+  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+  const a = norm(settings?.company_state);
+  const b = norm(client?.state);
+  return Boolean(a && b && a !== b);
+}

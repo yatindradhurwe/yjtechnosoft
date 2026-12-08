@@ -46,6 +46,7 @@ const SECTIONS = {
     fields: [
       { name: 'invoice_prefix', label: 'Invoice prefix', hint: 'YJ/INV → YJ/INV/2026-27/0001' }, { name: 'quotation_prefix', label: 'Quotation prefix' }, { name: 'receipt_prefix', label: 'Receipt prefix' },
       { name: 'invoice_start_number', label: 'Invoice start number', type: 'number', hint: 'To continue your existing series' }, { name: 'invoice_due_days', label: 'Default due days', type: 'number' },
+      { name: 'company_state', label: 'Company state (for GST)', hint: 'Clients in another state are billed IGST instead of CGST + SGST' },
       { name: 'gst_split', label: 'Show GST as CGST + SGST', type: 'switch' },
       { name: 'invoice_terms', label: 'Default invoice terms', type: 'textarea', span: 2, rows: 3 }, { name: 'quotation_terms', label: 'Default quotation terms', type: 'textarea', span: 2, rows: 4 },
       { name: 'bank_account_holder', label: 'Account holder' }, { name: 'bank_name', label: 'Bank name' }, { name: 'bank_account_number', label: 'Account number' }, { name: 'bank_ifsc', label: 'IFSC' },

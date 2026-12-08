@@ -9,6 +9,22 @@ function slugify(text = '') {
     .replace(/^-+|-+$/g, '');
 }
 
+/**
+ * GST place of supply: true when the client is in a different state from the
+ * company, so IGST applies instead of CGST + SGST. Compares the GSTIN state
+ * codes when both GSTINs are known, otherwise the state names. Unknown → same state.
+ */
+function isInterState(settings = {}, client = {}) {
+  const code = (g) => (/^\d{2}[A-Z0-9]{13}$/i.test(String(g || '').trim()) ? String(g).trim().slice(0, 2) : '');
+  const ours = code(settings.gstin);
+  const theirs = code(client.gstin);
+  if (ours && theirs) return ours !== theirs;
+  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+  const a = norm(settings.company_state);
+  const b = norm(client.state);
+  return Boolean(a && b && a !== b);
+}
+
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /** Local YYYY-MM-DD */
@@ -130,6 +146,7 @@ function stripHtml(html = '') {
 }
 
 module.exports = {
+  isInterState,
   slugify,
   round2,
   toDateStr,

@@ -9,7 +9,7 @@ const PDFDocument = require('pdfkit');
 const path = require('path');
 const fs = require('fs');
 const { getSettings } = require('../utils/settings');
-const { formatDate, formatMoney, amountInWords } = require('../utils/helpers');
+const { formatDate, formatMoney, amountInWords, isInterState } = require('../utils/helpers');
 const { UPLOAD_ROOT } = require('../middleware/upload');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
@@ -212,7 +212,8 @@ function totalsBlock(doc, d, { showPaid }) {
   const lines = [['Sub Total', formatMoney(d.subtotal)]];
   if (Number(d.discount)) lines.push(['Discount', `- ${formatMoney(d.discount)}`]);
   if (Number(d.tax_total)) {
-    if (d.gst_split) {
+    if (d.igst) lines.push(['IGST', formatMoney(d.tax_total)]);
+    else if (d.gst_split) {
       lines.push(['CGST', formatMoney(d.tax_total / 2)]);
       lines.push(['SGST', formatMoney(d.tax_total / 2)]);
     } else lines.push(['GST', formatMoney(d.tax_total)]);
@@ -296,7 +297,7 @@ async function billingPdf(kind, d) {
   sectionHeading(doc, 'Service Description');
   doc.moveDown(0.2);
   itemsTable(doc, d.items);
-  totalsBlock(doc, { ...d, gst_split: s.gst_split !== '0' }, { showPaid: isInvoice });
+  totalsBlock(doc, { ...d, gst_split: s.gst_split !== '0', igst: isInterState(s, d.client) }, { showPaid: isInvoice });
   signatureRow(doc, s);
   notesBlock(doc, 'Notes', d.notes);
   notesBlock(doc, 'Terms & Conditions', d.terms);

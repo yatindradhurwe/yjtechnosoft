@@ -5,7 +5,7 @@ import {
   Plus, Trash2, FileDown, Printer, Pencil, ArrowRightLeft, Receipt, FileSpreadsheet, Wallet, IndianRupee, AlertCircle, CheckCircle2, Eye, ArrowLeft, Ban } from 'lucide-react';
 import api, { errMsg, openPdf } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
-import { addDays, fmtDate, money, today, titleCase } from '../../lib/utils';
+import { addDays, fmtDate, isInterState, money, today, titleCase } from '../../lib/utils';
 import { PageHeader, SearchInput, Pagination, StatusBadge, Spinner, Modal, Field, StatCard, useConfirm, PageLoader, Tabs } from '../../components/ui';
 import DataTable from '../../components/ui/DataTable';
 import ShareMenu from '../../components/ui/ShareMenu';
@@ -332,9 +332,11 @@ function DocForm({ kind }) {
               <input type="number" className="input !w-32 text-right" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} />
             </div>
             <div className="flex justify-between"><span className="text-slate-500">GST</span><span className="font-semibold">{money(totals.tax)}</span></div>
-            {totals.tax > 0 && settings?.gst_split !== '0' && (
+            {totals.tax > 0 && (isInterState(settings, client) ? (
+              <div className="flex justify-between pl-4 text-xs text-slate-400"><span>IGST {money(totals.tax)} (client in another state)</span></div>
+            ) : settings?.gst_split !== '0' && (
               <div className="flex justify-between pl-4 text-xs text-slate-400"><span>CGST {money(totals.tax / 2)} + SGST {money(totals.tax / 2)}</span></div>
-            )}
+            ))}
             <div className="flex justify-between border-t border-slate-200 pt-3 text-lg">
               <span className="font-semibold">Total</span>
               <span className="font-display font-bold text-brand-700">{money(totals.total)}</span>

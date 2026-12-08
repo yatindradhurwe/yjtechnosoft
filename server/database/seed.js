@@ -59,6 +59,7 @@ const SETTINGS = {
   letter_prefix: 'YJ/HR',
   invoice_due_days: '15',
   gst_split: '1',
+  company_state: 'Chhattisgarh',
   invoice_terms: '1. Payment is due within 15 days from the invoice date.\n2. Please mention the invoice number while making payment.\n3. This is a computer generated invoice.',
   quotation_terms: '1. This quotation is valid for 30 days.\n2. 50% advance payment is required to start the work; balance on delivery.\n3. Domain, hosting and third-party charges are extra unless mentioned.\n4. Any additional requirement will be charged separately.',
   bank_account_holder: 'YJTECHNOSOFT PRIVATE LIMITED',
