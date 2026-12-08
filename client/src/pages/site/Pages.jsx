@@ -125,12 +125,12 @@ export function Services() {
     <>
       <Seo title="Services" />
       <PageHero title="Our Services" text="End-to-end technology services to build, grow and scale your business." crumbs={[{ label: 'Services' }]} />
-      <section className="section">
+      <section className="section !pb-0">
         <div className="container-x">
           {loading ? (
             <PageLoader />
           ) : (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
               {data.map((s, i) => (
                 <ServiceCard key={s.id} s={s} i={i} />
               ))}
@@ -153,17 +153,17 @@ export function ServiceDetail() {
       <Seo title={s.meta_title || s.title} description={s.meta_description || s.short_description} image={s.image} />
       <PageHero title={s.title} text={s.short_description} crumbs={[{ label: 'Services', to: '/services' }, { label: s.title }]} image={s.image} />
       <section className="section">
-        <div className="container-x grid gap-12 lg:grid-cols-3">
-          <div className="lg:col-span-2">
+        <div className="container-x grid gap-10 lg:grid-cols-3 lg:gap-12">
+          <div className="min-w-0 lg:col-span-2">
             {s.image && <img src={asset(s.image)} alt={s.title} className="mb-8 w-full rounded-3xl object-cover shadow-soft" />}
             <div className="rich" dangerouslySetInnerHTML={{ __html: s.description || '' }} />
             {lines(s.features).length > 0 && (
               <div className="mt-10">
-                <h3 className="text-2xl font-bold">What’s included</h3>
+                <h3 className="text-xl font-bold sm:text-2xl">What’s included</h3>
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {lines(s.features).map((f) => (
-                    <div key={f} className="flex items-center gap-3 rounded-2xl bg-slate-50 p-4">
-                      <span className="rounded-full bg-brand-600 p-1 text-white">
+                    <div key={f} className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3.5 sm:p-4">
+                      <span className="shrink-0 rounded-full bg-brand-600 p-1 text-white">
                         <Check className="h-4 w-4" />
                       </span>
                       <span className="font-medium text-slate-700">{f}</span>
@@ -174,13 +174,13 @@ export function ServiceDetail() {
             )}
             {s.faqs?.length > 0 && (
               <div className="mt-12">
-                <h3 className="mb-5 text-2xl font-bold">Frequently asked questions</h3>
+                <h3 className="mb-5 text-xl font-bold sm:text-2xl">Frequently asked questions</h3>
                 <Faq items={s.faqs} />
               </div>
             )}
           </div>
           <aside className="space-y-6 lg:sticky lg:top-28 lg:self-start">
-            <div className="rounded-3xl bg-navy-900 p-7 text-white">
+            <div className="rounded-3xl bg-navy-900 p-5 text-white sm:p-7">
               <h3 className="text-xl font-semibold text-white">Get a free quote</h3>
               {s.starting_price && (
                 <p className="mt-1 text-sm text-white/60">
@@ -192,9 +192,9 @@ export function ServiceDetail() {
               </div>
             </div>
             {s.related?.length > 0 && (
-              <div className="rounded-3xl border border-slate-200 p-6">
+              <div className="rounded-3xl border border-slate-200 p-5 sm:p-6">
                 <h4 className="mb-4 font-semibold">Other services</h4>
-                <div className="space-y-2">
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                   {s.related.map((r) => (
                     <Link key={r.id} to={`/services/${r.slug}`} className="flex items-center gap-3 rounded-xl p-2.5 transition hover:bg-brand-50">
                       <span className="rounded-lg bg-brand-50 p-2 text-brand-600">
@@ -695,26 +695,28 @@ export function Contact() {
       <PageHero title="Contact Us" text="We would love to hear about your project. Let’s talk!" crumbs={[{ label: 'Contact' }]} />
       <section className="section">
         <div className="container-x">
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
             {cards.map((c, i) => (
               <Reveal key={c.t} delay={i * 0.06}>
-                <div className="h-full rounded-3xl border border-slate-200 p-7 transition hover:border-brand-200 hover:shadow-soft">
-                  <div className="inline-flex rounded-2xl bg-brand-600 p-3 text-white shadow-lg shadow-brand-600/30">
-                    <c.i className="h-6 w-6" />
+                <div className="flex h-full items-start gap-4 rounded-3xl border border-slate-200 p-5 transition hover:border-brand-200 hover:shadow-soft sm:block sm:p-7">
+                  <div className="inline-flex shrink-0 rounded-2xl bg-brand-600 p-3 text-white shadow-lg shadow-brand-600/30">
+                    <c.i className="h-5 w-5 sm:h-6 sm:w-6" />
                   </div>
-                  <h3 className="mt-5 font-semibold">{c.t}</h3>
-                  {c.v.map((v) =>
-                    c.href ? (
-                      <a key={v} href={c.href(v)} className="mt-1 block text-sm text-slate-600 hover:text-brand-700">{v}</a>
-                    ) : (
-                      <p key={v} className="mt-1 text-sm text-slate-600">{v}</p>
-                    )
-                  )}
+                  <div className="min-w-0">
+                    <h3 className="font-semibold sm:mt-5">{c.t}</h3>
+                    {c.v.map((v) =>
+                      c.href ? (
+                        <a key={v} href={c.href(v)} className="mt-1 block break-words text-sm text-slate-600 hover:text-brand-700">{v}</a>
+                      ) : (
+                        <p key={v} className="mt-1 text-sm text-slate-600">{v}</p>
+                      )
+                    )}
+                  </div>
                 </div>
               </Reveal>
             ))}
           </div>
-          <div className="mt-14 grid gap-10 lg:grid-cols-2">
+          <div className="mt-10 grid gap-8 sm:mt-14 lg:grid-cols-2 lg:gap-10">
             <div className="rounded-3xl bg-white p-5 shadow-soft ring-1 ring-slate-100 sm:p-8">
               <h2 className="text-2xl font-bold">Send us a message</h2>
               <p className="mb-6 mt-1 text-slate-500">Fill the form and our team will get back within 24 hours.</p>

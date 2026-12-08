@@ -103,20 +103,20 @@ export function ServiceCard({ s, i = 0 }) {
     <Reveal delay={(i % 3) * 0.08}>
       <Link
         to={`/services/${s.slug}`}
-        className="group relative flex h-full flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-7 transition duration-300 hover:-translate-y-1.5 hover:border-transparent hover:shadow-glow"
+        className="group relative flex h-full flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 transition duration-300 hover:-translate-y-1.5 hover:border-transparent hover:shadow-glow sm:p-7"
       >
         <div className="absolute inset-0 bg-gradient-to-br from-brand-600 to-navy-900 opacity-0 transition duration-500 group-hover:opacity-100" />
         <div className="relative">
-          <div className="mb-6 inline-flex rounded-2xl bg-brand-50 p-4 text-brand-600 transition duration-300 group-hover:bg-white/15 group-hover:text-accent-400">
-            <Icon name={s.icon} className="h-7 w-7" />
+          <div className="mb-4 inline-flex rounded-2xl bg-brand-50 p-3 text-brand-600 transition duration-300 group-hover:bg-white/15 group-hover:text-accent-400 sm:mb-6 sm:p-4">
+            <Icon name={s.icon} className="h-6 w-6 sm:h-7 sm:w-7" />
           </div>
-          <h3 className="text-xl font-semibold transition group-hover:text-white">{s.title}</h3>
-          <p className="mt-3 text-[15px] leading-relaxed text-slate-500 transition group-hover:text-white/75">{s.short_description}</p>
-          <div className="mt-6 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 transition group-hover:text-accent-400">
+          <h3 className="text-lg font-semibold transition group-hover:text-white sm:text-xl">{s.title}</h3>
+          <p className="mt-2 text-[15px] sm:mt-3 leading-relaxed text-slate-500 transition group-hover:text-white/75">{s.short_description}</p>
+          <div className="mt-4 flex items-center justify-between gap-3 sm:mt-6">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-brand-700 transition group-hover:text-accent-400">
               Learn more <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
             </span>
-            {s.starting_price && <span className="text-xs font-semibold text-slate-400 group-hover:text-white/60">{/\d/.test(s.starting_price) ? `from ${s.starting_price}` : s.starting_price}</span>}
+            {s.starting_price && <span className="text-right text-xs font-semibold text-slate-400 group-hover:text-white/60">{/\d/.test(s.starting_price) ? `from ${s.starting_price}` : s.starting_price}</span>}
           </div>
         </div>
       </Link>
