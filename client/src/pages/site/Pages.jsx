@@ -20,15 +20,15 @@ export function About() {
       <Seo title="About Us" />
       <PageHero title="About Us" text={s.tagline ? `${s.site_name} – ${s.tagline}` : ''} crumbs={[{ label: 'About' }]} />
       <section className="section">
-        <div className="container-x grid items-center gap-14 lg:grid-cols-2">
-          <Reveal>
+        <div className="container-x grid items-start gap-10 lg:grid-cols-5 xl:gap-14">
+          <Reveal className="lg:sticky lg:top-28 lg:col-span-2">
             {s.about_image ? (
               <img src={asset(s.about_image)} alt="" className="w-full rounded-3xl shadow-soft" />
             ) : (
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-navy-900 to-brand-700 p-5 sm:p-10 lg:p-12">
+              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-navy-900 to-brand-700 p-5 sm:p-10 lg:p-6 xl:p-12">
                 <div className="grid-bg absolute inset-0" />
                 <img src={asset(s.logo || '/logo.png')} alt="" className="relative mx-auto w-full max-w-[280px] rounded-2xl bg-white p-4 shadow-2xl sm:p-6" />
-                <div className="relative mt-6 grid grid-cols-2 gap-3 sm:mt-10 sm:gap-4">
+                <div className="relative mt-6 grid grid-cols-2 gap-3 sm:mt-10 sm:gap-4 lg:mt-6 lg:gap-3 xl:mt-10 xl:gap-4">
                   {(data?.stats || []).slice(0, 4).map((st) => (
                     <div key={st.id} className="rounded-2xl bg-white/10 p-4 text-white backdrop-blur sm:p-5">
                       <p className="font-display text-2xl font-bold sm:text-3xl">
@@ -41,24 +41,24 @@ export function About() {
               </div>
             )}
           </Reveal>
-          <Reveal delay={0.1}>
+          <Reveal delay={0.1} className="lg:col-span-3">
             <span className="eyebrow">Who we are</span>
-            <h2 className="mt-4 text-3xl font-bold leading-tight sm:text-4xl">{s.about_title}</h2>
+            <h2 className="mt-4 text-[1.75rem] font-bold leading-tight sm:text-4xl">{s.about_title}</h2>
             <div className="rich mt-5" dangerouslySetInnerHTML={{ __html: s.about_text || '' }} />
             <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              <div className="rounded-2xl bg-brand-50 p-6">
+              <div className="rounded-2xl bg-brand-50 p-5 sm:p-6">
                 <Target className="h-7 w-7 text-brand-600" />
                 <h4 className="mt-3 font-semibold">Our Mission</h4>
                 <p className="mt-1 text-sm text-slate-600">{s.mission}</p>
               </div>
-              <div className="rounded-2xl bg-accent-500/15 p-6">
+              <div className="rounded-2xl bg-accent-500/15 p-5 sm:p-6">
                 <Eye className="h-7 w-7 text-accent-600" />
                 <h4 className="mt-3 font-semibold">Our Vision</h4>
                 <p className="mt-1 text-sm text-slate-600">{s.vision}</p>
               </div>
             </div>
             {s.cin && (
-              <p className="mt-6 text-sm text-slate-500">
+              <p className="mt-6 break-words text-sm text-slate-500">
                 Registered as <b>{s.company_name}</b> · CIN: {s.cin}
                 {s.gstin ? ` · GSTIN: ${s.gstin}` : ''}
               </p>
@@ -70,10 +70,10 @@ export function About() {
         <section className="section bg-slate-50">
           <div className="container-x">
             <SectionHeading eyebrow="Our team" title="Meet the people behind" highlight="our success" />
-            <div className="grid grid-cols-2 gap-3 sm:gap-6 md:grid-cols-4">
+            <div className="flex flex-wrap justify-center gap-3 sm:gap-6">
               {data.team.map((m, i) => (
-                <Reveal key={m.id} delay={(i % 4) * 0.06}>
-                  <div className="group overflow-hidden rounded-3xl bg-white text-center shadow-sm ring-1 ring-slate-200/70">
+                <Reveal key={m.id} delay={(i % 4) * 0.06} className="w-[calc(50%-0.375rem)] sm:w-[calc(33.333%-1rem)] lg:w-[calc(25%-1.125rem)]">
+                  <div className="group flex h-full flex-col overflow-hidden rounded-3xl bg-white text-center shadow-sm ring-1 ring-slate-200/70">
                     <div className="aspect-[4/5] overflow-hidden bg-gradient-to-br from-brand-100 to-brand-50 sm:aspect-square">
                       {m.photo ? (
                         <img src={asset(m.photo)} alt={m.name} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
@@ -81,13 +81,15 @@ export function About() {
                         <div className="flex h-full items-center justify-center font-display text-6xl font-bold text-brand-300">{m.name[0]}</div>
                       )}
                     </div>
-                    <div className="p-3 sm:p-5">
+                    <div className="flex flex-1 flex-col items-center p-3 sm:p-5">
                       <h4 className="text-sm font-semibold sm:text-base">{m.name}</h4>
                       <p className="text-xs text-brand-600 sm:text-sm">{m.designation}</p>
                       {m.linkedin && (
-                        <a href={m.linkedin} target="_blank" rel="noreferrer" className="mt-3 inline-flex rounded-lg bg-slate-100 p-2 text-slate-600 hover:bg-brand-600 hover:text-white">
-                          <SocialIcon name="linkedin" />
-                        </a>
+                        <div className="mt-auto pt-3">
+                          <a href={m.linkedin} target="_blank" rel="noreferrer" className="inline-flex rounded-lg bg-slate-100 p-2 text-slate-600 hover:bg-brand-600 hover:text-white">
+                            <SocialIcon name="linkedin" />
+                          </a>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -98,12 +100,14 @@ export function About() {
         </section>
       )}
       {data?.testimonials?.length > 0 && (
-        <section className="section">
+        <section className="section !pb-0">
           <div className="container-x">
             <SectionHeading eyebrow="Testimonials" title="Loved by" highlight="our clients" />
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-wrap justify-center gap-6">
               {data.testimonials.slice(0, 3).map((t) => (
-                <TestimonialCard key={t.id} t={t} />
+                <div key={t.id} className="w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)]">
+                  <TestimonialCard t={t} />
+                </div>
               ))}
             </div>
           </div>
