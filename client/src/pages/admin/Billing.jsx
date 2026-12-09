@@ -158,6 +158,7 @@ function DocForm({ kind }) {
           discount: 0,
           notes: '',
           terms: null,
+          show_signature: 1,
           items: [{ description: '', hsn_sac: '', quantity: 1, unit: 'Nos', rate: '', tax_rate: 18 }],
         });
       }
@@ -187,6 +188,7 @@ function DocForm({ kind }) {
         discount: form.discount,
         notes: form.notes,
         terms: form.terms,
+        show_signature: Number(form.show_signature ?? 1) === 1 ? 1 : 0,
         items: form.items,
         ...(isInv
           ? { invoice_no: form.number, invoice_date: form.date, due_date: form.due || null }
@@ -356,6 +358,20 @@ function DocForm({ kind }) {
             <Field label="Terms & conditions">
               <textarea className="input" rows={4} value={form.terms || ''} onChange={(e) => setForm({ ...form, terms: e.target.value })} />
             </Field>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600"
+                checked={Number(form.show_signature ?? 1) === 1}
+                onChange={(e) => setForm({ ...form, show_signature: e.target.checked ? 1 : 0 })}
+              />
+              <span>
+                <span className="block text-sm font-medium text-navy-900">Add signature to the PDF</span>
+                <span className="block text-xs text-slate-500">
+                  {settings?.signature_image ? 'Prints your signature (and stamp) above the signatory name. Untick to leave the space blank for signing by hand.' : 'No signature uploaded yet – add one in Settings › Letterhead & Signature.'}
+                </span>
+              </span>
+            </label>
           </div>
           <div className="h-fit space-y-3 rounded-2xl bg-slate-50 p-5 text-sm">
             <div className="flex justify-between"><span className="text-slate-500">Sub total</span><span className="font-semibold">{money(totals.subtotal)}</span></div>

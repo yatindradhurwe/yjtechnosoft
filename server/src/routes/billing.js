@@ -101,6 +101,7 @@ async function saveQuotation(req, id) {
     total: t.total,
   };
   if (b.status && ['draft', 'sent', 'accepted', 'rejected'].includes(b.status)) head.status = b.status;
+  if (b.show_signature !== undefined) head.show_signature = b.show_signature ? 1 : 0;
   return transaction(async (q) => {
     let qid = id;
     if (id) {
@@ -159,6 +160,7 @@ router.post(
         notes: qt.notes || null,
         terms: qt.terms || null,
         status,
+        show_signature: qt.show_signature === false || qt.show_signature === 0 ? 0 : 1,
         subtotal: t.subtotal,
         discount: t.discount,
         tax_total: t.tax_total,
@@ -217,6 +219,7 @@ async function convertQuotation(id, user) {
         total: qt.total,
         notes: qt.notes,
         terms: s.invoice_terms || null,
+        show_signature: qt.show_signature ?? 1,
         status: 'unpaid',
         created_by: user.id,
       },
@@ -287,6 +290,7 @@ async function saveInvoice(req, id) {
     total: t.total,
   };
   if (b.status && ['draft', 'cancelled', 'unpaid'].includes(b.status)) head.status = b.status;
+  if (b.show_signature !== undefined) head.show_signature = b.show_signature ? 1 : 0;
   return transaction(async (q) => {
     let iid = id;
     if (id) {

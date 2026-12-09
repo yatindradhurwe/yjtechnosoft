@@ -125,12 +125,13 @@ function labelValue(doc, label, value, x, y, { labelWidth = 70, width = 200, siz
   doc.font('semibold').fontSize(size).fillColor(COLOR.text).text(`: ${value || '-'}`, x + labelWidth, y, { width: width - labelWidth });
 }
 
-function signatureBlock(doc, s, x = BOX.right - 190, { noBreak = false } = {}) {
+function signatureBlock(doc, s, x = BOX.right - 190, { noBreak = false, sign = true } = {}) {
   if (!noBreak) ensureSpace(doc, 90);
   const y = doc.y + 10;
   doc.font('semibold').fontSize(9.5).fillColor(COLOR.text).text(s.company_name || 'YJTECHNOSOFT PRIVATE LIMITED', x, y, { width: 190, align: 'center' });
-  const sig = resolveUpload(s.signature_image);
-  const stamp = resolveUpload(s.stamp_image);
+  // sign = false leaves the space empty so the document can be signed by hand
+  const sig = sign ? resolveUpload(s.signature_image) : null;
+  const stamp = sign ? resolveUpload(s.stamp_image) : null;
   if (stamp) doc.image(stamp, x + 105, y + 14, { fit: [70, 52] });
   if (sig) doc.image(sig, x + 45, y + 16, { fit: [100, 40] });
   // room for the uploaded signature/stamp, otherwise just enough to sign by hand
@@ -246,9 +247,9 @@ function totalsBlock(doc, d, { showPaid }) {
   doc.y = Math.max(y, doc.y) + 10;
 }
 
-function signatureRow(doc, s) {
+function signatureRow(doc, s, sign = true) {
   ensureSpace(doc, 100);
-  signatureBlock(doc, s, BOX.right - 190, { noBreak: true });
+  signatureBlock(doc, s, BOX.right - 190, { noBreak: true, sign });
   doc.y += 6;
 }
 
@@ -298,7 +299,7 @@ async function billingPdf(kind, d) {
   doc.moveDown(0.2);
   itemsTable(doc, d.items);
   totalsBlock(doc, { ...d, gst_split: s.gst_split !== '0', igst: isInterState(s, d.client) }, { showPaid: isInvoice });
-  signatureRow(doc, s);
+  signatureRow(doc, s, d.show_signature === undefined || d.show_signature === null || Number(d.show_signature) === 1);
   notesBlock(doc, 'Notes', d.notes);
   notesBlock(doc, 'Terms & Conditions', d.terms);
   return toBuffer(doc);

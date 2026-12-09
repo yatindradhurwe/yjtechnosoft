@@ -435,6 +435,9 @@ async function setupDatabase({ demo: withDemo = false, quiet = false } = {}) {
   await addColumn('invoices', 'project_id', 'INT NULL');
   await addColumn('invoices', 'viewed_at', 'DATETIME NULL');
   await addColumn('contracts', 'viewed_at', 'DATETIME NULL');
+  // per-document choice: print the authorised signature (and stamp) on the PDF
+  await addColumn('quotations', 'show_signature', 'TINYINT(1) NOT NULL DEFAULT 1');
+  await addColumn('invoices', 'show_signature', 'TINYINT(1) NOT NULL DEFAULT 1');
   // project sites & geofenced attendance (mobile app)
   await addColumn('projects', 'site_address', 'VARCHAR(255) NULL');
   await addColumn('projects', 'latitude', 'DECIMAL(10,7) NULL');

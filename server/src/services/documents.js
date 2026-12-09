@@ -72,6 +72,7 @@ async function buildDocument(type, id) {
       amount_paid: inv.amount_paid,
       notes: inv.notes,
       terms: inv.terms,
+      show_signature: inv.show_signature,
     });
     return {
       buffer,
@@ -103,6 +104,7 @@ async function buildDocument(type, id) {
       total: q.total,
       notes: q.notes,
       terms: q.terms,
+      show_signature: q.show_signature,
     });
     return {
       buffer,
