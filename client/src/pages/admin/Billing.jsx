@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  Plus, Trash2, FileDown, Printer, Pencil, ArrowRightLeft, Receipt, FileSpreadsheet, Wallet, IndianRupee, AlertCircle, CheckCircle2, Eye, ArrowLeft, Ban } from 'lucide-react';
+  Plus, Trash2, FileDown, Printer, Pencil, ArrowRightLeft, Receipt, FileSpreadsheet, Wallet, IndianRupee, AlertCircle, CheckCircle2, Eye, ArrowLeft, Ban, Upload } from 'lucide-react';
 import api, { errMsg, openPdf } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
 import { addDays, fmtDate, isInterState, money, today, titleCase } from '../../lib/utils';
@@ -29,6 +29,30 @@ function BillingList({ kind }) {
   const [status, setStatus] = useState('');
   const { data, loading, reload } = useFetch(isInv ? '/billing/invoices' : '/billing/quotations', { page, q, status });
   const statuses = isInv ? ['', 'unpaid', 'partial', 'paid', 'overdue', 'draft', 'cancelled'] : ['', 'draft', 'sent', 'accepted', 'rejected', 'converted'];
+  const [importing, setImporting] = useState(false);
+
+  // Quotation file (.json, same format as server/scripts/quotation-example.json) → client (if new) + quotation
+  const importFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    let body;
+    try {
+      body = JSON.parse(await file.text());
+    } catch {
+      return toast.error('This is not a valid quotation file (.json)');
+    }
+    setImporting(true);
+    try {
+      const { data } = await api.post('/billing/quotations/import', body);
+      toast.success(`${data.quote_no} imported for ${data.client.name}${data.client_created ? ' (new client added)' : ''}`);
+      navigate(`/admin/quotations/${data.id}`);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setImporting(false);
+    }
+  };
 
   return (
     <div>
@@ -37,9 +61,17 @@ function BillingList({ kind }) {
         subtitle={isInv ? 'Create GST invoices on your letterhead, record payments & share instantly' : 'Prepare professional quotations and convert them to invoices in one click'}
         icon={isInv ? Receipt : FileSpreadsheet}
         actions={
-          <Link to={isInv ? '/admin/invoices/new' : '/admin/quotations/new'} className="btn-primary">
-            <Plus className="h-4 w-4" /> New {isInv ? 'invoice' : 'quotation'}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {!isInv && (
+              <label className={`btn-outline cursor-pointer ${importing ? 'pointer-events-none opacity-60' : ''}`} title="Import a quotation file (.json)">
+                {importing ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />} Import
+                <input type="file" accept=".json,application/json" className="hidden" onChange={importFile} />
+              </label>
+            )}
+            <Link to={isInv ? '/admin/invoices/new' : '/admin/quotations/new'} className="btn-primary">
+              <Plus className="h-4 w-4" /> New {isInv ? 'invoice' : 'quotation'}
+            </Link>
+          </div>
         }
       />
       {isInv && data?.summary && (

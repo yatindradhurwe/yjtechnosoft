@@ -161,7 +161,7 @@ Website forms:
 * **Servers & Domains** – hosting, VPS, domain, SSL, email and AMC records per client, with expiry tracking. **Bill** creates a renewal invoice. **Renewed** extends the expiry by one billing cycle. Automatic reminders go out 30/15/7/3/1/0 days before expiry (configurable).
 * **Expenses**, **Items catalogue** (quick line items with HSN/SAC and GST), and **Leads**, where one click converts a lead to a client and a quotation.
 
-* **Import a quotation from a file:** `npm run import-quotation -- path/to/quotation.json` creates the client (if new) and the quotation directly in the database, numbered as usual. See `server/scripts/quotation-example.json` for the format. Keep client files outside the repository.
+* **Import a quotation from a file:** in **Admin › Quotations** click **Import** and choose the `.json` file, or run `npm run import-quotation -- path/to/quotation.json` on the server. Either way the client is created if new, and the quotation is numbered as usual unless the file sets `quote_no` (an existing number is refused, so nothing is duplicated). See `server/scripts/quotation-example.json` for the format. Keep client files outside the repository.
 
 ### HR & people
 * **Employees & interns** – full profile, documents, bank/PAN/Aadhaar, reporting manager and shift. Creates the employee's portal login and emails the credentials.

@@ -119,6 +119,59 @@ async function saveQuotation(req, id) {
 }
 
 router.post('/quotations', asyncHandler(async (req, res) => res.status(201).json(await loadQuotation(await saveQuotation(req)))));
+
+// Import a quotation file (same JSON as scripts/quotation-example.json): creates the client if new.
+const CLIENT_FIELDS = ['name', 'contact_person', 'email', 'phone', 'whatsapp', 'gstin', 'address', 'city', 'state', 'pincode', 'website', 'notes'];
+router.post(
+  '/quotations/import',
+  asyncHandler(async (req, res) => {
+    const { client, quotation: qt } = req.body || {};
+    const name = String(client?.name || '').trim();
+    if (!name) throw new HttpError(400, 'The file has no client name (client.name)');
+    if (!Array.isArray(qt?.items) || !qt.items.length) throw new HttpError(400, 'The file has no line items (quotation.items)');
+    const items = qt.items.map((it) => {
+      const o = Array.isArray(it) ? { description: it[0], rate: it[1] } : it || {};
+      return {
+        description: o.description,
+        quantity: o.quantity ?? 1,
+        rate: o.rate,
+        unit: o.unit ?? qt.unit,
+        hsn_sac: o.hsn_sac ?? qt.hsn_sac,
+        tax_rate: o.tax_rate ?? qt.tax_rate ?? 18,
+      };
+    });
+    const t = computeTotals(items, qt.discount);
+    const quoteDate = qt.quote_date || toDateStr();
+    const status = ['draft', 'sent', 'accepted', 'rejected'].includes(qt.status) ? qt.status : 'draft';
+
+    const result = await transaction(async (q) => {
+      if (qt.quote_no && (await q('SELECT id FROM quotations WHERE quote_no = ?', [qt.quote_no])).length)
+        throw new HttpError(409, `Quotation ${qt.quote_no} already exists – nothing was imported`);
+      let c = (await q('SELECT id FROM clients WHERE name = ? ORDER BY id LIMIT 1', [name]))[0];
+      const clientCreated = !c;
+      if (!c) c = { id: (await q('INSERT INTO clients SET ?', [{ ...Object.fromEntries(Object.entries(pick(client, CLIENT_FIELDS)).map(([k, v]) => [k, v == null ? null : String(v).trim()])), name, status: 'active' }])).insertId };
+      const head = {
+        quote_no: qt.quote_no || (await nextNumber('quotation', new Date(quoteDate), q)),
+        client_id: c.id,
+        quote_date: quoteDate,
+        valid_until: qt.valid_until || null,
+        subject: qt.subject || null,
+        notes: qt.notes || null,
+        terms: qt.terms || null,
+        status,
+        subtotal: t.subtotal,
+        discount: t.discount,
+        tax_total: t.tax_total,
+        total: t.total,
+        created_by: req.user.id,
+      };
+      const id = (await q('INSERT INTO quotations SET ?', [head])).insertId;
+      for (const it of t.items) await q('INSERT INTO quotation_items SET ?', [{ ...it, quotation_id: id }]);
+      return { id, clientCreated };
+    });
+    res.status(201).json({ ...(await loadQuotation(result.id)), client_created: result.clientCreated });
+  })
+);
 router.put('/quotations/:id', asyncHandler(async (req, res) => res.json(await loadQuotation(await saveQuotation(req, req.params.id)))));
 
 router.patch(
