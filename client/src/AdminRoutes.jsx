@@ -12,6 +12,10 @@ import { NotFound } from './pages/site/Pages';
 import { Contracts, ContractForm, ContractTemplates, Vault, ProjectView } from './pages/admin/Contracts';
 import CommunityAdmin from './pages/admin/Community';
 import { Assistant, AiKnowledge } from './pages/admin/Assistant';
+import Teams from './pages/admin/Teams';
+import Meetings from './pages/admin/Meetings';
+import MeetingRoom from './pages/admin/MeetingRoom';
+import { RealtimeProvider } from './context/RealtimeContext';
 import { Campaigns, CampaignForm, CampaignView, EmailTemplates, Unsubscribes } from './pages/admin/Marketing';
 
 const ACC = ['accounts'];
@@ -21,7 +25,10 @@ const guard = (roles, el) => <RequireRole roles={roles}>{el}</RequireRole>;
 
 export default function AdminRoutes() {
   return (
+    <RealtimeProvider>
     <Routes>
+      {/* full-screen video meeting (outside the panel layout) */}
+      <Route path="meet/:code" element={<MeetingRoom />} />
       <Route element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="profile" element={<Profile />} />
@@ -33,6 +40,11 @@ export default function AdminRoutes() {
         <Route path="my/reports" element={<DailyReports mine />} />
         <Route path="my/payslips" element={<MyPayslips />} />
         <Route path="my/letters" element={<MyLetters />} />
+
+        {/* teams: chat, files & meetings (everyone) */}
+        <Route path="teams" element={<Teams />} />
+        <Route path="teams/:id" element={<Teams />} />
+        <Route path="meetings" element={<Meetings />} />
 
         {/* billing */}
         <Route path="clients" element={guard(ACC, <Clients />)} />
@@ -97,5 +109,6 @@ export default function AdminRoutes() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </RealtimeProvider>
   );
 }

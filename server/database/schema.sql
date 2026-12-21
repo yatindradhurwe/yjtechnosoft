@@ -1019,3 +1019,82 @@ CREATE TABLE IF NOT EXISTS ai_chats (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ---------------------------------------------------------------------------
+-- Teams: chat channels (team / project / direct), messages, files, meetings
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS chat_channels (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  type ENUM('team','project','direct','group') NOT NULL DEFAULT 'team',
+  name VARCHAR(150) NULL,
+  description VARCHAR(500) NULL,
+  project_id INT NULL,
+  direct_key VARCHAR(40) NULL,
+  is_general TINYINT(1) NOT NULL DEFAULT 0,
+  created_by INT NULL,
+  last_message_at DATETIME NULL,
+  archived TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_chat_direct (direct_key),
+  INDEX (project_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_members (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  channel_id INT NOT NULL,
+  user_id INT NOT NULL,
+  role ENUM('owner','member') NOT NULL DEFAULT 'member',
+  last_read_id INT NOT NULL DEFAULT 0,
+  muted TINYINT(1) NOT NULL DEFAULT 0,
+  joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_chat_member (channel_id, user_id),
+  INDEX (user_id),
+  CONSTRAINT fk_chat_member_channel FOREIGN KEY (channel_id) REFERENCES chat_channels(id) ON DELETE CASCADE,
+  CONSTRAINT fk_chat_member_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  channel_id INT NOT NULL,
+  user_id INT NULL,
+  type ENUM('text','file','system','meeting') NOT NULL DEFAULT 'text',
+  body TEXT NULL,
+  file_path VARCHAR(255) NULL,
+  file_name VARCHAR(255) NULL,
+  file_size INT NULL,
+  file_mime VARCHAR(120) NULL,
+  meeting_id INT NULL,
+  reply_to INT NULL,
+  reactions TEXT NULL,
+  edited_at DATETIME NULL,
+  deleted_at DATETIME NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX (channel_id, id),
+  CONSTRAINT fk_chat_msg_channel FOREIGN KEY (channel_id) REFERENCES chat_channels(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS meetings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(20) NOT NULL UNIQUE,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NULL,
+  channel_id INT NULL,
+  host_id INT NOT NULL,
+  scheduled_at DATETIME NULL,
+  duration_min INT DEFAULT 30,
+  status ENUM('scheduled','live','ended','cancelled') NOT NULL DEFAULT 'scheduled',
+  reminded TINYINT(1) NOT NULL DEFAULT 0,
+  started_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX (scheduled_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS meeting_invites (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  meeting_id INT NOT NULL,
+  user_id INT NOT NULL,
+  joined_at DATETIME NULL,
+  UNIQUE KEY uq_meeting_invite (meeting_id, user_id),
+  CONSTRAINT fk_meeting_invite FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

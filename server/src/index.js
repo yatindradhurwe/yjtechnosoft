@@ -54,6 +54,7 @@ app.use('/api/contracts', require('./routes/contracts'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/marketing', marketing.router);
 app.use('/api/ai', require('./routes/ai'));
+app.use('/api/teams', require('./routes/teams'));
 app.use('/api', require('./routes/settings'));
 app.use('/api/admin', require('./routes/crud'));
 app.use('/api', notFound);
@@ -86,10 +87,12 @@ async function setupDb(attempt = 1) {
 
 async function start() {
   if (process.env.AUTO_SETUP !== '0') await setupDb();
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`YJTechnosoft API running on http://localhost:${PORT}`);
     if (process.env.DISABLE_CRON !== '1') startCron();
   });
+  // realtime chat, presence and video meeting signalling
+  require('./services/realtime').attach(server);
 }
 
 if (require.main === module) start();

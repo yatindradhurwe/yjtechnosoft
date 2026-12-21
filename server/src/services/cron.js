@@ -75,6 +75,7 @@ function startCron() {
   cron.schedule('30 9 * * *', runDaily, { timezone: process.env.TZ || 'Asia/Kolkata' });
   // bulk email campaigns go out in rate-limited batches every minute
   cron.schedule('* * * * *', () => processCampaigns().catch((e) => console.error('[cron] campaigns failed:', e.message)));
+  cron.schedule('* * * * *', () => require('../routes/teams').meetingReminders().catch((e) => console.error('[cron] meeting reminders failed:', e.message)));
 }
 
 module.exports = { startCron, runDaily };

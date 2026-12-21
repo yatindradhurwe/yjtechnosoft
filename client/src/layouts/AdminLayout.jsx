@@ -4,7 +4,8 @@ import {
   LayoutDashboard, Image, Briefcase, FileText, MessageSquareQuote, Users, Building2, Cpu, BarChart3, BadgeIndianRupee, HelpCircle, FileStack,
   Inbox, Mail, Receipt, FileSpreadsheet, Wallet, Package, Server, CreditCard, UserCog, CalendarCheck, CalendarOff, PartyPopper, Banknote, Network,
   BadgeCheck, CalendarRange, Megaphone, UserPlus, ClipboardList, FileSignature, FolderKanban, ListTodo, NotebookPen, Settings, Shield, Bell, LogOut,
-  Menu, X, ChevronDown, UserCircle, ExternalLink, Clock, Layers, FolderLock, Rocket, Send, LayoutTemplate, MailX, MessagesSquare, Sparkles, BookOpen } from 'lucide-react';
+  Menu, X, ChevronDown, UserCircle, ExternalLink, Clock, Layers, FolderLock, Rocket, Send, LayoutTemplate, MailX, MessagesSquare, Sparkles, BookOpen, MessageCircle, Video } from 'lucide-react';
+import { useRealtime } from '../context/RealtimeContext';
 import { useAuth } from '../context/AuthContext';
 import { useSite } from '../context/SiteContext';
 import { asset, cn } from '../lib/utils';
@@ -13,6 +14,13 @@ import NotificationBell from '../components/admin/NotificationBell';
 
 export const NAV = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard, end: true },
+  {
+    group: 'Collaborate',
+    items: [
+      { label: 'Teams Chat', to: '/admin/teams', icon: MessageCircle, badge: 'chat' },
+      { label: 'Meetings', to: '/admin/meetings', icon: Video },
+    ],
+  },
   {
     group: 'My Workspace',
     employeeOnly: true,
@@ -143,6 +151,7 @@ function visible(user, entry) {
 
 function Sidebar({ onNavigate }) {
   const { user } = useAuth();
+  const { unread } = useRealtime();
   const { pathname } = useLocation();
   const [closed, setClosed] = useState({});
   return (
@@ -171,7 +180,8 @@ function Sidebar({ onNavigate }) {
                   }
                 >
                   <it.icon className="h-[18px] w-[18px] shrink-0" />
-                  {it.label}
+                  <span className="flex-1">{it.label}</span>
+                  {it.badge === 'chat' && unread > 0 && <span className="rounded-full bg-accent-500 px-1.5 text-[11px] font-bold text-navy-900">{unread > 99 ? '99+' : unread}</span>}
                 </NavLink>
               ))}
           </div>

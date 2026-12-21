@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Settings as SettingsIcon, Save, Shield, Bell, BellRing, Send, UserCircle, KeyRound, Plus, Pencil, Trash2, Mail, MessageSquare, MessageCircle, Sparkles } from 'lucide-react';
+import { Settings as SettingsIcon, Save, Shield, Bell, BellRing, Send, UserCircle, KeyRound, Plus, Pencil, Trash2, Mail, MessageSquare, MessageCircle, Sparkles, Video } from 'lucide-react';
 import api, { errMsg } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
 import { useAuth } from '../../context/AuthContext';
@@ -126,6 +126,15 @@ const SECTIONS = {
           },
           { name: 'notify_daily_reports', label: 'Notify HR when an employee submits a daily report', type: 'switch', default: 1 },
           { name: 'notify_attendance_flags', label: 'Notify HR on check-ins outside the geofence / mock location', type: 'switch', default: 1 },
+        ],
+      },
+      {
+        title: 'Video meetings', icon: Video,
+        intro: 'Meetings connect people directly (peer to peer) using free public STUN servers. Some office and mobile networks block direct connections: add a TURN server (e.g. coturn on your VPS, or a hosted one like Metered or Twilio) so those calls still connect.',
+        fields: [
+          { name: 'turn_url', label: 'TURN server URL(s)', span: 2, placeholder: 'turn:turn.example.com:3478, turns:turn.example.com:5349', hint: 'Separate several URLs with commas.' },
+          { name: 'turn_username', label: 'TURN username' },
+          { name: 'turn_credential', label: 'TURN password / credential', type: 'password' },
         ],
       },
       {
