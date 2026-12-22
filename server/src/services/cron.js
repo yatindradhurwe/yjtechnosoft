@@ -1,6 +1,7 @@
 /**
  * Scheduled jobs: server/domain renewal reminders, overdue invoice reminders,
  * birthday wishes. Runs daily at 09:30 server time. Email campaigns are sent every minute.
+ * Project work update reminders go out at 18:30 Monday–Saturday.
  */
 const cron = require('node-cron');
 const { query } = require('../config/db');
@@ -76,6 +77,11 @@ function startCron() {
   // bulk email campaigns go out in rate-limited batches every minute
   cron.schedule('* * * * *', () => processCampaigns().catch((e) => console.error('[cron] campaigns failed:', e.message)));
   cron.schedule('* * * * *', () => require('../routes/teams').meetingReminders().catch((e) => console.error('[cron] meeting reminders failed:', e.message)));
+  // project work updates still due: daily projects every working evening, weekly projects on Friday too
+  cron.schedule('30 18 * * 1-6', () => {
+    const friday = new Date().getDay() === 5;
+    require('../routes/work').remindProjectUpdates({ weeklyToo: friday }).catch((e) => console.error('[cron] project update reminders failed:', e.message));
+  }, { timezone: process.env.TZ || 'Asia/Kolkata' });
 }
 
 module.exports = { startCron, runDaily };

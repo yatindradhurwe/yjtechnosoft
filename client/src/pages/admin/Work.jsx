@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Plus, ClipboardList, MessageSquare, Calendar, Trash2, NotebookPen, CheckCircle2, AlertTriangle, Send, Clock } from 'lucide-react';
+import { Plus, ClipboardList, MessageSquare, Calendar, Trash2, NotebookPen, CheckCircle2, AlertTriangle, Send, Clock, FolderKanban } from 'lucide-react';
 import api, { errMsg } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
 import { useAuth } from '../../context/AuthContext';
-import { cn, fmtDate, titleCase, today } from '../../lib/utils';
+import { addDays, cn, fmtDate, titleCase, today } from '../../lib/utils';
 import { PageHeader, SearchInput, StatusBadge, Spinner, Modal, Field, Avatar, PageLoader, useConfirm, EmptyState } from '../../components/ui';
 
 const COLUMNS = [
@@ -326,3 +326,273 @@ export function DailyReports({ mine = false }) {
   );
 }
 
+
+/* ====================================================================== Project work updates (daily / weekly per project) */
+export const UPDATE_FREQUENCIES = [
+  { value: 'none', label: 'Not required' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+];
+const FREQ_BADGE = { daily: 'bg-sky-50 text-sky-700', weekly: 'bg-violet-50 text-violet-700' };
+export function FrequencyBadge({ value }) {
+  if (!value || value === 'none') return null;
+  return <span className={cn('badge', FREQ_BADGE[value])}>{value === 'weekly' ? 'Weekly' : 'Daily'}</span>;
+}
+const mondayOf = (d) => {
+  const dt = new Date(`${d}T00:00:00`);
+  return addDays(d, -((dt.getDay() + 6) % 7));
+};
+/** "Tue, 22 Dec 2026" or "Week of 21 – 27 Dec 2026" */
+export function periodLabel(period, start, end) {
+  if (period !== 'weekly') return fmtDate(start, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+  const e = end || addDays(start, 6);
+  const sameMonth = start.slice(0, 7) === e.slice(0, 7);
+  return `Week of ${fmtDate(start, sameMonth ? { day: '2-digit' } : { day: '2-digit', month: 'short' })} – ${fmtDate(e)}`;
+}
+
+function UpdateCard({ u, showEmployee, onReview, onEdit }) {
+  return (
+    <div className="card p-5">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {showEmployee && <Avatar src={u.photo} name={u.employee_name} />}
+          <div className="min-w-0">
+            <p className="font-semibold text-navy-900">{showEmployee ? u.employee_name : u.project_name}</p>
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+              {showEmployee && <span className="font-medium text-slate-600">{u.project_name}</span>}
+              <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{periodLabel(u.period, u.period_start, u.period_end)}</span>
+              {Number(u.hours) > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{Number(u.hours)}h</span>}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <FrequencyBadge value={u.period} />
+          <StatusBadge status={u.status} />
+          {onReview && u.status !== 'reviewed' && <button className="btn-outline btn-sm" onClick={() => onReview(u)}><CheckCircle2 className="h-4 w-4" /> Review</button>}
+          {onEdit && <button className="btn-ghost btn-sm" onClick={() => onEdit(u)}>Edit</button>}
+        </div>
+      </div>
+      <p className="whitespace-pre-line text-sm text-slate-700">{u.work_done}</p>
+      {(u.next_plan || u.blockers) && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {u.next_plan && <div className="rounded-xl bg-sky-50 p-3 text-xs text-sky-900"><b>{u.period === 'weekly' ? 'Next week' : 'Next'}:</b> <span className="whitespace-pre-line">{u.next_plan}</span></div>}
+          {u.blockers && <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900"><b>Blockers:</b> <span className="whitespace-pre-line">{u.blockers}</span></div>}
+        </div>
+      )}
+      {u.reviewer_remarks && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800"><b>{u.reviewed_by_name || 'Reviewer'}:</b> {u.reviewer_remarks}</p>}
+    </div>
+  );
+}
+
+function UpdateForm({ open, onClose, onSaved, history = [] }) {
+  // open = { project: { id, name, update_frequency }, update?: existing row, date?: a day in the period }
+  const freq = open?.project?.update_frequency;
+  const blank = { date: today(), hours: freq === 'weekly' ? 40 : 8, work_done: '', next_plan: '', blockers: '' };
+  const [form, setForm] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const u = open.update;
+    setForm(u ? { date: u.period_start, hours: Number(u.hours) || '', work_done: u.work_done || '', next_plan: u.next_plan || '', blockers: u.blockers || '' } : { ...blank, date: open.date || today() });
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!open) return null;
+  const weekly = freq === 'weekly';
+  const start = weekly ? mondayOf(form.date || today()) : form.date;
+  const pickDate = (date) => {
+    const s = weekly ? mondayOf(date) : date;
+    const existing = history.find((u) => u.project_id === open.project.id && u.period === freq && u.period_start === s);
+    if (existing) {
+      toast('You already sent an update for this period: it is loaded so you can edit it.', { icon: '✏️' });
+      setForm({ date: s, hours: Number(existing.hours) || '', work_done: existing.work_done || '', next_plan: existing.next_plan || '', blockers: existing.blockers || '' });
+    } else setForm((f) => ({ ...f, date }));
+  };
+  const save = async (e) => {
+    e?.preventDefault();
+    setBusy(true);
+    try {
+      const { data } = await api.post('/work/updates', { project_id: open.project.id, ...form });
+      toast.success(open.update ? 'Update saved' : 'Work update sent');
+      onSaved?.(data.data);
+      onClose();
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${open.update ? 'Edit' : 'Send'} ${weekly ? 'weekly' : 'daily'} update · ${open.project.name}`}
+      size="max-w-xl"
+      footer={<><button className="btn-outline" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>{busy && <Spinner className="h-4 w-4 text-white" />} {open.update ? 'Save update' : 'Send update'}</button></>}
+    >
+      <form onSubmit={save} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={weekly ? 'Week' : 'Date'} hint={weekly ? periodLabel('weekly', start) : undefined}>
+            <input type="date" className="input" max={today()} value={form.date} disabled={!!open.update} onChange={(e) => e.target.value && pickDate(e.target.value)} />
+          </Field>
+          <Field label={weekly ? 'Hours this week' : 'Hours worked'}><input type="number" min="0" step="0.5" className="input" value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></Field>
+        </div>
+        <Field label={weekly ? 'Work done this week' : 'Work done today'} required>
+          <textarea className="input" rows={6} required value={form.work_done} onChange={(e) => setForm({ ...form, work_done: e.target.value })} placeholder={'• Finished the payment screen\n• Fixed the login bug reported by the client…'} />
+        </Field>
+        <Field label={weekly ? 'Plan for next week' : 'Plan for tomorrow'}><textarea className="input" rows={3} value={form.next_plan} onChange={(e) => setForm({ ...form, next_plan: e.target.value })} /></Field>
+        <Field label="Blockers / help needed"><textarea className="input" rows={2} value={form.blockers} onChange={(e) => setForm({ ...form, blockers: e.target.value })} /></Field>
+      </form>
+    </Modal>
+  );
+}
+
+export function ProjectUpdates({ mine = false }) {
+  const { user, hasRole } = useAuth();
+  const manager = hasRole('hr') && !mine;
+  const [params, setParams] = useSearchParams();
+  const project = params.get('project') || '';
+  const setFilter = (k, v) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    setParams(next, { replace: true });
+  };
+  const [period, setPeriod] = useState('');
+  const [date, setDate] = useState(today());
+  const [from, setFrom] = useState(addDays(today(), -13));
+  const [to, setTo] = useState(today());
+  const [form, setForm] = useState(null);
+  const [review, setReview] = useState(null);
+
+  const minePage = useFetch(mine ? '/work/updates/mine' : null, {}, { skip: !mine });
+  const list = useFetch(manager ? '/work/updates' : null, { project_id: project || undefined, period: period || undefined, from, to }, { skip: !manager });
+  const missing = useFetch(manager ? '/work/updates/missing' : null, { date, project_id: project || undefined, period: period || undefined }, { skip: !manager });
+  const { data: projects } = useFetch(manager ? '/admin/projects' : null, { all: 1 }, { skip: !manager });
+
+  const doReview = async () => {
+    try {
+      await api.patch(`/work/updates/${review.id}/review`, { remarks: review.remarks });
+      toast.success('Marked as reviewed');
+      setReview(null);
+      list.reload();
+    } catch (err) {
+      toast.error(errMsg(err));
+    }
+  };
+
+  if (mine) {
+    const d = minePage.data;
+    const history = (d?.history || []).filter((u) => !project || String(u.project_id) === project);
+    const projectFor = (u) => d?.projects?.find((p) => p.id === u.project_id);
+    return (
+      <div>
+        <PageHeader title="My Project Updates" subtitle="Send a work update for each project you are on" icon={FolderKanban} />
+        {!user.employee_id ? (
+          <div className="card"><EmptyState icon={FolderKanban} title="No employee profile" text="Your login is not linked to an employee profile." /></div>
+        ) : minePage.loading && !d ? <PageLoader /> : (
+          <>
+            {d?.projects?.length ? (
+              <div className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {d.projects.map((p) => {
+                  const done = !!p.current;
+                  return (
+                    <div key={p.id} className={cn('card flex flex-col p-5', !done && 'ring-1 ring-amber-200')}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-navy-900">{p.name}</p>
+                          <p className="text-xs text-slate-500">{p.client_name || 'Internal'}{p.role ? ` · ${p.role}` : ''}</p>
+                        </div>
+                        <FrequencyBadge value={p.update_frequency} />
+                      </div>
+                      <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500"><Calendar className="h-3.5 w-3.5" />{p.update_frequency === 'weekly' ? periodLabel('weekly', p.period_start, p.period_end) : 'Today'}</p>
+                      <p className={cn('mt-1 flex items-center gap-1.5 text-sm font-medium', done ? 'text-emerald-700' : 'text-amber-700')}>
+                        {done ? <><CheckCircle2 className="h-4 w-4" /> Sent{p.current.status === 'reviewed' ? ' · reviewed' : ''}</> : <><AlertTriangle className="h-4 w-4" /> Update due</>}
+                      </p>
+                      <div className="mt-4 flex flex-1 items-end gap-2">
+                        <button className={done ? 'btn-outline btn-sm' : 'btn-primary btn-sm'} onClick={() => setForm({ project: p, update: p.current || undefined })}>
+                          {done ? 'Edit update' : <><Send className="h-4 w-4" /> Send update</>}
+                        </button>
+                        {!done && <button className="btn-ghost btn-sm" onClick={() => setForm({ project: p, date: addDays(today(), p.update_frequency === 'weekly' ? -7 : -1) })}>{p.update_frequency === 'weekly' ? 'Last week' : 'Earlier day'}</button>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="card mb-8"><EmptyState icon={FolderKanban} title="No updates needed" text="None of your projects ask for daily or weekly work updates right now." /></div>
+            )}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-semibold text-navy-900">Sent updates</h3>
+              {d?.history?.length > 0 && (
+                <select className="input w-auto" value={project} onChange={(e) => setFilter('project', e.target.value)}>
+                  <option value="">All projects</option>
+                  {[...new Map(d.history.map((u) => [u.project_id, u.project_name])).entries()].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              )}
+            </div>
+            <div className="space-y-4">
+              {history.length ? history.map((u) => {
+                const p = projectFor(u);
+                return <UpdateCard key={u.id} u={u} onEdit={p && p.update_frequency === u.period ? () => setForm({ project: p, update: u }) : undefined} />;
+              }) : <div className="card"><EmptyState icon={NotebookPen} title="No updates yet" text="Updates you send will appear here." /></div>}
+            </div>
+          </>
+        )}
+        <UpdateForm open={form} onClose={() => setForm(null)} onSaved={() => minePage.reload()} history={d?.history} />
+      </div>
+    );
+  }
+
+  const due = (missing.data?.data || []).filter((p) => p.missing.length);
+  return (
+    <div>
+      <PageHeader title="Project Updates" subtitle="Daily and weekly work updates from project members" icon={FolderKanban} />
+      <div className="card mb-6 flex flex-wrap items-end gap-3 p-4">
+        <Field label="Project" className="min-w-[200px] flex-1">
+          <select className="input" value={project} onChange={(e) => setFilter('project', e.target.value)}>
+            <option value="">All projects</option>
+            {projects?.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.update_frequency && p.update_frequency !== 'none' ? ` (${p.update_frequency})` : ''}</option>)}
+          </select>
+        </Field>
+        <Field label="Frequency">
+          <select className="input" value={period} onChange={(e) => setPeriod(e.target.value)}>
+            <option value="">Daily &amp; weekly</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+        </Field>
+        <Field label="From"><input type="date" className="input" max={to} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="To"><input type="date" className="input" min={from} max={today()} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="card h-fit p-6">
+          <Field label="Who still owes an update for" hint="Weekly projects count the whole week that contains this date.">
+            <input type="date" className="input" max={today()} value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <div className="mt-5 space-y-4">
+            {missing.loading && !missing.data ? <Spinner /> : due.length ? due.map((p) => (
+              <div key={p.project_id}>
+                <p className="mb-1.5 flex items-center justify-between gap-2 text-sm font-semibold text-navy-900">
+                  <span className="truncate">{p.project_name}</span>
+                  <span className="shrink-0 text-xs font-medium text-red-600">{p.missing.length}/{p.members} missing</span>
+                </p>
+                <p className="mb-2 text-xs text-slate-500">{periodLabel(p.frequency, p.period_start, p.period_end)}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {p.missing.map((m) => <span key={m.id} className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700">{m.name}</span>)}
+                </div>
+              </div>
+            )) : (
+              <p className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />{missing.data?.data?.length ? 'Everyone has sent their update.' : 'No project asks for updates yet. Set "Work updates" to Daily or Weekly on a project.'}</p>
+            )}
+          </div>
+        </div>
+        <div className="space-y-4 lg:col-span-2">
+          {list.loading && !list.data ? <PageLoader /> : list.data?.data?.length ? list.data.data.map((u) => <UpdateCard key={u.id} u={u} showEmployee onReview={(x) => setReview({ id: x.id, remarks: '', name: x.employee_name })} />)
+            : <div className="card"><EmptyState icon={NotebookPen} title="No updates" text="No work updates in this period." /></div>}
+        </div>
+      </div>
+      <Modal open={!!review} onClose={() => setReview(null)} title={`Review ${review?.name || ''}'s update`} size="max-w-md" footer={<><button className="btn-outline" onClick={() => setReview(null)}>Cancel</button><button className="btn-primary" onClick={doReview}>Mark reviewed</button></>}>
+        {review && <Field label="Remarks (optional)"><textarea className="input" rows={3} value={review.remarks} onChange={(e) => setReview({ ...review, remarks: e.target.value })} /></Field>}
+      </Modal>
+    </div>
+  );
+}

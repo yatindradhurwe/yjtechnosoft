@@ -444,6 +444,8 @@ async function setupDatabase({ demo: withDemo = false, quiet = false } = {}) {
   await addColumn('projects', 'longitude', 'DECIMAL(10,7) NULL');
   await addColumn('projects', 'geofence_radius', 'INT DEFAULT 200');
   await addColumn('projects', 'geofence_enabled', 'TINYINT(1) DEFAULT 0');
+  // members send work updates for the project: not required, daily or weekly
+  await addColumn('projects', 'update_frequency', "ENUM('none','daily','weekly') NOT NULL DEFAULT 'none'");
   for (const [col, def] of [
     ['project_id', 'INT NULL'], ['source', 'VARCHAR(20) NULL'],
     ['check_in_lat', 'DECIMAL(10,7) NULL'], ['check_in_lng', 'DECIMAL(10,7) NULL'], ['check_in_accuracy', 'INT NULL'],

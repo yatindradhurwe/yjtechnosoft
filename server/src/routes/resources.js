@@ -249,7 +249,7 @@ const resources = {
       (SELECT COUNT(*) FROM tasks t WHERE t.project_id = projects.id AND t.status = 'done') AS done_count,
       (SELECT COUNT(*) FROM project_members m WHERE m.project_id = projects.id) AS member_count`,
     joins: 'LEFT JOIN clients c ON c.id = projects.client_id',
-    fields: ['name', 'client_id', 'description', 'start_date', 'deadline', 'budget', 'status', 'site_address', 'latitude', 'longitude', 'geofence_radius', 'geofence_enabled'],
+    fields: ['name', 'client_id', 'description', 'start_date', 'deadline', 'budget', 'status', 'site_address', 'latitude', 'longitude', 'geofence_radius', 'geofence_enabled', 'update_frequency'],
     search: ['projects.name', 'c.name'],
     filters: ['status', 'client_id'],
     order: 'projects.id DESC',

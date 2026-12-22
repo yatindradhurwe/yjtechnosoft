@@ -12,6 +12,7 @@ import { PageHeader, SearchInput, StatusBadge, Spinner, Modal, Field, PageLoader
 import DataTable from '../../components/ui/DataTable';
 import ShareMenu from '../../components/ui/ShareMenu';
 import ResourcePage from '../../components/admin/ResourcePage';
+import { FrequencyBadge, periodLabel } from './Work';
 import { useAuth } from '../../context/AuthContext';
 
 const CONTRACT_TYPES = ['service_agreement', 'website_development', 'software_development', 'amc', 'hosting', 'nda', 'freelancer', 'mou', 'custom'];
@@ -502,6 +503,45 @@ function ProjectMembers({ p, onChange }) {
   );
 }
 
+/** Latest work updates from members, and who still owes one for the current period */
+function ProjectUpdatesCard({ p }) {
+  const freq = p.update_frequency || 'none';
+  const due = p.updates_due;
+  return (
+    <div className="mt-6 border-t border-slate-100 pt-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 font-semibold">Work updates <FrequencyBadge value={freq} /></h3>
+        {(freq !== 'none' || p.updates?.length > 0) && <Link to={`/admin/project-updates?project=${p.id}`} className="text-xs font-semibold text-brand-700">All updates</Link>}
+      </div>
+      {freq === 'none' ? (
+        <p className="text-sm text-slate-500">Members are not asked for updates. Edit the project on the Projects page and set <b>Work updates from members</b> to Daily or Weekly.</p>
+      ) : (
+        <>
+          {due && (
+            <p className={cn('mb-3 rounded-xl p-3 text-xs', due.missing.length ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800')}>
+              <b>{periodLabel(due.frequency, due.period_start, due.period_end)}:</b>{' '}
+              {!due.members ? 'add members to this project so they can send updates.' : due.missing.length ? `waiting for ${due.missing.map((m) => m.name).join(', ')}` : 'everyone has sent their update.'}
+            </p>
+          )}
+          <div className="divide-y divide-slate-100">
+            {p.updates?.map((u) => (
+              <div key={u.id} className="flex gap-3 py-2.5">
+                <Avatar src={u.photo} name={u.employee_name} size="h-7 w-7" className="text-[9px]" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm"><span className="font-medium">{u.employee_name}</span> <span className="text-xs text-slate-500">· {periodLabel(u.period, u.period_start, u.period_end)}{Number(u.hours) ? ` · ${Number(u.hours)}h` : ''}</span></p>
+                  <p className="line-clamp-2 whitespace-pre-line text-sm text-slate-600">{u.work_done}</p>
+                  {u.blockers && <p className="mt-1 text-xs text-amber-700">⚠️ {u.blockers}</p>}
+                </div>
+              </div>
+            ))}
+            {!p.updates?.length && <p className="py-2 text-sm text-slate-500">No updates yet.</p>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ProjectView() {
   const { id } = useParams();
   const { data: p, loading, reload } = useFetch(`/work/projects/${id}/overview`);
@@ -548,6 +588,7 @@ export function ProjectView() {
             ))}
             {!p.tasks.length && <p className="py-4 text-sm text-slate-500">No tasks yet.</p>}
           </div>
+          <ProjectUpdatesCard p={p} />
         </div>
         <div className="space-y-6">
           <ProjectSite p={p} />

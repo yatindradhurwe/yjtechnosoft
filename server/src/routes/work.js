@@ -206,7 +206,9 @@ router.get(
       isBilling ? query('SELECT id, invoice_no, invoice_date, total, amount_paid, status FROM invoices WHERE project_id = ? ORDER BY id DESC', [p.id]) : [],
       isBilling ? query('SELECT id, quote_no, quote_date, total, status FROM quotations WHERE project_id = ? ORDER BY id DESC', [p.id]) : [],
     ]);
-    res.json({ ...p, tasks, team, members, site_attendance: siteAttendance, contracts, documents, invoices, quotations });
+    const updates = (await query(`SELECT ${UPDATE_SELECT} FROM ${UPDATE_FROM} WHERE u.project_id = ? ORDER BY u.period_start DESC, u.id DESC LIMIT 8`, [p.id])).map(fmtUpdate);
+    const updatesDue = p.update_frequency !== 'none' ? (await missingProjectUpdates(toDateStr(), { projectId: p.id }))[0] || null : null;
+    res.json({ ...p, tasks, team, members, site_attendance: siteAttendance, contracts, documents, invoices, quotations, updates, updates_due: updatesDue });
   })
 );
 
@@ -348,5 +350,212 @@ router.get(
   })
 );
 
+// ============================================================ PROJECT WORK UPDATES
+// Projects ask their members for a work update daily or weekly (projects.update_frequency).
+// One update per member, project and period; a weekly period runs Monday to Sunday.
+const ACTIVE_PROJECT = "p.status IN ('planning','in_progress')";
+const UPDATE_SELECT = `u.*, p.name AS project_name, e.name AS employee_name, e.emp_code, e.photo, rv.name AS reviewed_by_name`;
+const UPDATE_FROM = `project_updates u JOIN projects p ON p.id = u.project_id JOIN employees e ON e.id = u.employee_id
+  LEFT JOIN users rv ON rv.id = u.reviewed_by`;
+
+const isDateStr = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(new Date(`${v}T00:00:00`).getTime());
+const addDays = (dateStr, n) => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return toDateStr(new Date(y, m - 1, d + n));
+};
+/** First day of the period that contains dateStr: the day itself, or the Monday of its week */
+function periodStart(frequency, dateStr) {
+  if (frequency !== 'weekly') return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return addDays(dateStr, -((new Date(y, m - 1, d).getDay() + 6) % 7));
+}
+const periodEnd = (frequency, start) => (frequency === 'weekly' ? addDays(start, 6) : start);
+const dateOnly = (v) => (v instanceof Date ? toDateStr(v) : String(v).slice(0, 10));
+const fmtUpdate = (u) => u && { ...u, period_start: dateOnly(u.period_start), period_end: periodEnd(u.period, dateOnly(u.period_start)) };
+
+async function memberProject(employeeId, projectId) {
+  return one(
+    `SELECT p.id, p.name, p.status, p.update_frequency FROM project_members m JOIN projects p ON p.id = m.project_id
+     WHERE m.employee_id = ? AND m.project_id = ?`,
+    [employeeId, projectId]
+  );
+}
+
+/** Insert or update a member's update for the period containing body.date. Shared with the mobile API. */
+async function saveProjectUpdate(empId, body, actorUserId) {
+  const p = await memberProject(empId, Number(body.project_id));
+  if (!p) throw new HttpError(403, 'You are not a member of this project', 'NOT_MEMBER');
+  if (p.update_frequency === 'none') throw new HttpError(400, 'This project does not ask for work updates', 'VALIDATION_ERROR');
+  const workDone = String(body.work_done || '').trim();
+  if (!workDone) throw new HttpError(400, 'Please describe the work done', 'VALIDATION_ERROR');
+  const date = body.date ? String(body.date) : toDateStr();
+  if (!isDateStr(date)) throw new HttpError(400, 'Invalid date', 'VALIDATION_ERROR');
+  if (date > toDateStr()) throw new HttpError(400, 'Cannot submit an update for a future date', 'VALIDATION_ERROR');
+  const hours = Math.max(0, Math.min(Number(body.hours) || 0, p.update_frequency === 'weekly' ? 168 : 24));
+  const start = periodStart(p.update_frequency, date);
+  const before = await one('SELECT id FROM project_updates WHERE project_id = ? AND employee_id = ? AND period = ? AND period_start = ?', [p.id, empId, p.update_frequency, start]);
+  const clip = (v, n) => (v == null || String(v).trim() === '' ? null : String(v).trim().slice(0, n));
+  await query(
+    `INSERT INTO project_updates (project_id, employee_id, period, period_start, work_done, hours, next_plan, blockers)
+     VALUES (?,?,?,?,?,?,?,?)
+     ON DUPLICATE KEY UPDATE work_done = VALUES(work_done), hours = VALUES(hours), next_plan = VALUES(next_plan), blockers = VALUES(blockers),
+       status = 'submitted', reviewer_remarks = NULL, reviewed_by = NULL`,
+    [p.id, empId, p.update_frequency, start, workDone.slice(0, 20000), hours, clip(body.next_plan, 10000), clip(body.blockers, 5000)]
+  );
+  const saved = await one(`SELECT ${UPDATE_SELECT} FROM ${UPDATE_FROM} WHERE u.project_id = ? AND u.employee_id = ? AND u.period = ? AND u.period_start = ?`, [p.id, empId, p.update_frequency, start]);
+  if ((await getSettings()).notify_daily_reports !== '0') {
+    const when = p.update_frequency === 'weekly' ? `week of ${formatDate(start)}` : formatDate(start);
+    fire(notifyRoles(['hr'], {
+      title: `📝 ${before ? 'Work update edited' : 'Work update'} – ${saved.employee_name} · ${p.name}`,
+      body: `${when}${hours ? ` · ${hours}h` : ''}${saved.blockers ? ' · ⚠️ has blockers' : ''} – ${workDone.replace(/<[^>]+>/g, ' ').slice(0, 120)}`,
+      link: `/admin/project-updates?project=${p.id}`,
+      type: 'report',
+      data: { project_update_id: saved.id },
+    }, { excludeUserId: actorUserId }));
+  }
+  return fmtUpdate(saved);
+}
+
+/** Projects that ask this employee for updates, with the current period and whether it is done */
+async function myUpdateProjects(empId, dateStr = toDateStr()) {
+  const projects = await query(
+    `SELECT p.id, p.name, p.status, p.update_frequency, p.deadline, c.name AS client_name, m.role
+     FROM project_members m JOIN projects p ON p.id = m.project_id LEFT JOIN clients c ON c.id = p.client_id
+     WHERE m.employee_id = ? AND p.update_frequency <> 'none' AND ${ACTIVE_PROJECT} ORDER BY p.name`,
+    [empId]
+  );
+  for (const p of projects) {
+    p.period_start = periodStart(p.update_frequency, dateStr);
+    p.period_end = periodEnd(p.update_frequency, p.period_start);
+    p.current = fmtUpdate(await one(`SELECT ${UPDATE_SELECT} FROM ${UPDATE_FROM} WHERE u.project_id = ? AND u.employee_id = ? AND u.period = ? AND u.period_start = ?`, [p.id, empId, p.update_frequency, p.period_start])) || null;
+  }
+  return projects;
+}
+
+/** For each project that asks for updates: active members who have not sent one for the period containing dateStr */
+async function missingProjectUpdates(dateStr, { frequency, projectId } = {}) {
+  const where = [`p.update_frequency <> 'none'`, ACTIVE_PROJECT];
+  const params = [];
+  if (frequency) { where.push('p.update_frequency = ?'); params.push(frequency); }
+  if (projectId) { where.push('p.id = ?'); params.push(projectId); }
+  const projects = await query(`SELECT p.id, p.name, p.update_frequency FROM projects p WHERE ${where.join(' AND ')} ORDER BY p.name`, params);
+  const out = [];
+  for (const p of projects) {
+    const start = periodStart(p.update_frequency, dateStr);
+    const end = periodEnd(p.update_frequency, start);
+    // a daily update is not owed on a day of approved leave; a weekly one only when the whole week is leave
+    const missing = await query(
+      `SELECT e.id, e.name, e.emp_code, e.photo FROM project_members m JOIN employees e ON e.id = m.employee_id
+       WHERE m.project_id = ? AND e.status = 'active'
+         AND NOT EXISTS (SELECT 1 FROM project_updates u WHERE u.project_id = m.project_id AND u.employee_id = e.id AND u.period = ? AND u.period_start = ?)
+         AND NOT EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id = e.id AND l.status = 'approved' AND l.from_date <= ? AND l.to_date >= ?)
+       ORDER BY e.name`,
+      [p.id, p.update_frequency, start, start, p.update_frequency === 'weekly' ? end : start]
+    );
+    const [{ members }] = await query("SELECT COUNT(*) AS members FROM project_members m JOIN employees e ON e.id = m.employee_id WHERE m.project_id = ? AND e.status = 'active'", [p.id]);
+    out.push({ project_id: p.id, project_name: p.name, frequency: p.update_frequency, period_start: start, period_end: end, members: Number(members), missing });
+  }
+  return out;
+}
+
+router.get(
+  '/updates/mine',
+  asyncHandler(async (req, res) => {
+    const empId = req.user.employee_id;
+    if (!empId) return res.json({ projects: [], history: [] });
+    const history = await query(`SELECT ${UPDATE_SELECT} FROM ${UPDATE_FROM} WHERE u.employee_id = ? ORDER BY u.period_start DESC, u.id DESC LIMIT 100`, [empId]);
+    res.json({ today: toDateStr(), projects: await myUpdateProjects(empId), history: history.map(fmtUpdate) });
+  })
+);
+
+router.get(
+  '/updates',
+  asyncHandler(async (req, res) => {
+    const { project_id, employee_id, period, from, to, status } = req.query;
+    const where = [];
+    const params = [];
+    if (!isStaffManager(req.user)) {
+      if (!req.user.employee_id) return res.json({ data: [], total: 0 });
+      where.push('u.employee_id = ?');
+      params.push(req.user.employee_id);
+    } else if (employee_id) { where.push('u.employee_id = ?'); params.push(employee_id); }
+    if (project_id) { where.push('u.project_id = ?'); params.push(project_id); }
+    if (['daily', 'weekly'].includes(period)) { where.push('u.period = ?'); params.push(period); }
+    if (['submitted', 'reviewed'].includes(status)) { where.push('u.status = ?'); params.push(status); }
+    // a range matches every period that overlaps it
+    if (isDateStr(from)) { where.push("DATE_ADD(u.period_start, INTERVAL IF(u.period = 'weekly', 6, 0) DAY) >= ?"); params.push(from); }
+    if (isDateStr(to)) { where.push('u.period_start <= ?'); params.push(to); }
+    const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const data = await query(`SELECT ${UPDATE_SELECT} FROM ${UPDATE_FROM} ${w} ORDER BY u.period_start DESC, p.name, e.name LIMIT 300`, params);
+    res.json({ data: data.map(fmtUpdate), total: data.length });
+  })
+);
+
+router.post(
+  '/updates',
+  asyncHandler(async (req, res) => {
+    if (!req.user.employee_id) throw new HttpError(400, 'Your login is not linked to an employee profile');
+    const data = await saveProjectUpdate(req.user.employee_id, req.body, req.user.id);
+    res.status(201).json({ message: 'Work update submitted', data });
+  })
+);
+
+router.get(
+  '/updates/missing',
+  authorize('hr'),
+  asyncHandler(async (req, res) => {
+    const date = isDateStr(req.query.date) ? req.query.date : toDateStr();
+    const frequency = ['daily', 'weekly'].includes(req.query.period) ? req.query.period : undefined;
+    res.json({ date, data: await missingProjectUpdates(date, { frequency, projectId: Number(req.query.project_id) || undefined }) });
+  })
+);
+
+router.patch(
+  '/updates/:id/review',
+  authorize('hr'),
+  asyncHandler(async (req, res) => {
+    const u = await one('SELECT u.id, u.employee_id, u.period, u.period_start, p.name AS project_name FROM project_updates u JOIN projects p ON p.id = u.project_id WHERE u.id = ?', [req.params.id]);
+    if (!u) throw new HttpError(404, 'Update not found');
+    const remarks = String(req.body.remarks || '').trim().slice(0, 500) || null;
+    await query("UPDATE project_updates SET status = 'reviewed', reviewer_remarks = ?, reviewed_by = ? WHERE id = ?", [remarks, req.user.id, u.id]);
+    const start = dateOnly(u.period_start);
+    fire(notifyEmployee(u.employee_id, {
+      title: `👍 ${req.user.name} reviewed your ${u.project_name} update`,
+      body: `${u.period === 'weekly' ? `Week of ${formatDate(start)}` : formatDate(start)} – ${remarks || 'No remarks'}`.slice(0, 250),
+      link: '/admin/my/updates',
+      type: 'report',
+      data: { project_update_id: u.id },
+    }));
+    res.json({ message: 'Update reviewed', data: fmtUpdate(await one(`SELECT ${UPDATE_SELECT} FROM ${UPDATE_FROM} WHERE u.id = ?`, [u.id])) });
+  })
+);
+
+/**
+ * Evening reminder for members who still owe an update (cron). Daily projects are checked every
+ * working day; weekly projects only when weeklyToo is set (Friday). Skips public holidays.
+ */
+async function remindProjectUpdates({ weeklyToo = false } = {}) {
+  const s = await getSettings();
+  if (s.project_update_reminders === '0') return 0;
+  const today = toDateStr();
+  const holiday = await one("SELECT id FROM holidays WHERE date = ? AND type <> 'optional'", [today]);
+  const due = new Map(); // employee id -> [project names]
+  for (const freq of weeklyToo ? ['daily', 'weekly'] : ['daily']) {
+    if (freq === 'daily' && holiday) continue;
+    for (const p of await missingProjectUpdates(today, { frequency: freq })) {
+      p.missing.forEach((e) => due.set(e.id, [...(due.get(e.id) || []), `${p.project_name}${freq === 'weekly' ? ' (weekly)' : ''}`]));
+    }
+  }
+  for (const [empId, names] of due) {
+    await notifyEmployee(empId, {
+      title: '📝 Work update due',
+      body: `Send your update for ${names.join(', ')}`.slice(0, 250),
+      link: '/admin/my/updates',
+      type: 'report',
+    }).catch(() => {});
+  }
+  return due.size;
+}
+
 module.exports = router;
-Object.assign(module.exports, { TASK_SELECT, TASK_FROM, notifyAssignee, notifyTaskStatus, addTaskComment, saveDailyReport });
+Object.assign(module.exports, { TASK_SELECT, TASK_FROM, notifyAssignee, notifyTaskStatus, addTaskComment, saveDailyReport, saveProjectUpdate, myUpdateProjects, missingProjectUpdates, remindProjectUpdates, periodStart });

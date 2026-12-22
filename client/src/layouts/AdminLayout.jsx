@@ -29,6 +29,7 @@ export const NAV = [
       { label: 'My Leaves', to: '/admin/my/leaves', icon: CalendarOff },
       { label: 'My Tasks', to: '/admin/my/tasks', icon: ListTodo },
       { label: 'Daily Reports', to: '/admin/my/reports', icon: NotebookPen },
+      { label: 'Project Updates', to: '/admin/my/updates', icon: FolderKanban },
       { label: 'My Payslips', to: '/admin/my/payslips', icon: Banknote },
       { label: 'My Letters', to: '/admin/my/letters', icon: FileSignature },
     ],
@@ -105,6 +106,7 @@ export const NAV = [
       { label: 'Projects', to: '/admin/projects', icon: FolderKanban },
       { label: 'Task Board', to: '/admin/tasks', icon: ClipboardList },
       { label: 'Daily Reports', to: '/admin/reports', icon: NotebookPen },
+      { label: 'Project Updates', to: '/admin/project-updates', icon: NotebookPen },
     ],
   },
   {

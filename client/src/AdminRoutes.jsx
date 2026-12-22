@@ -5,7 +5,7 @@ import { CmsResource, Clients, BillingItems, Servers, Expenses, Enquiries, Depar
 import { Invoices, Quotations, InvoiceForm, QuotationForm, InvoiceView, QuotationView, Payments } from './pages/admin/Billing';
 import { Employees, EmployeeView, Attendance, Leaves, Payroll } from './pages/admin/Hr';
 import { Applications, Letters, LetterForm } from './pages/admin/Recruitment';
-import { TaskBoard, DailyReports } from './pages/admin/Work';
+import { TaskBoard, DailyReports, ProjectUpdates } from './pages/admin/Work';
 import { MyAttendance, MyLeaves, MyPayslips, MyLetters } from './pages/admin/My';
 import { Settings, Users, Logs, Profile } from './pages/admin/System';
 import { NotFound } from './pages/site/Pages';
@@ -38,6 +38,7 @@ export default function AdminRoutes() {
         <Route path="my/leaves" element={<MyLeaves />} />
         <Route path="my/tasks" element={<TaskBoard mine />} />
         <Route path="my/reports" element={<DailyReports mine />} />
+        <Route path="my/updates" element={<ProjectUpdates mine />} />
         <Route path="my/payslips" element={<MyPayslips />} />
         <Route path="my/letters" element={<MyLetters />} />
 
@@ -99,6 +100,7 @@ export default function AdminRoutes() {
         <Route path="projects" element={guard(HR, <Projects />)} />
         <Route path="tasks" element={guard(HR, <TaskBoard />)} />
         <Route path="reports" element={guard(HR, <DailyReports />)} />
+        <Route path="project-updates" element={guard(HR, <ProjectUpdates />)} />
 
         {/* admin only */}
         <Route path="cms/:resource" element={guard(ADMIN, <CmsResource />)} />

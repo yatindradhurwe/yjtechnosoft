@@ -560,6 +560,7 @@ CREATE TABLE IF NOT EXISTS projects (
   longitude DECIMAL(10,7) NULL,
   geofence_radius INT DEFAULT 200,
   geofence_enabled TINYINT(1) DEFAULT 0,
+  update_frequency ENUM('none','daily','weekly') NOT NULL DEFAULT 'none',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -1129,4 +1130,27 @@ CREATE TABLE IF NOT EXISTS meeting_transcripts (
   spoken_at DATETIME(3) NOT NULL,
   INDEX (meeting_id, spoken_at),
   CONSTRAINT fk_meeting_transcript FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Work updates members submit for their project, daily or weekly (projects.update_frequency).
+-- period_start is the day for a daily update, the Monday for a weekly one.
+CREATE TABLE IF NOT EXISTS project_updates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NOT NULL,
+  employee_id INT NOT NULL,
+  period ENUM('daily','weekly') NOT NULL,
+  period_start DATE NOT NULL,
+  work_done TEXT NOT NULL,
+  hours DECIMAL(5,1) DEFAULT 0,
+  next_plan TEXT,
+  blockers TEXT,
+  status ENUM('submitted','reviewed') DEFAULT 'submitted',
+  reviewer_remarks VARCHAR(500),
+  reviewed_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_project_update (project_id, employee_id, period, period_start),
+  INDEX (period_start),
+  CONSTRAINT fk_project_update_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_update_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
