@@ -1084,6 +1084,8 @@ CREATE TABLE IF NOT EXISTS meetings (
   duration_min INT DEFAULT 30,
   status ENUM('scheduled','live','ended','cancelled') NOT NULL DEFAULT 'scheduled',
   reminded TINYINT(1) NOT NULL DEFAULT 0,
+  is_public TINYINT(1) NOT NULL DEFAULT 0,
+  ai_summary MEDIUMTEXT NULL,
   started_at DATETIME NULL,
   ended_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1097,4 +1099,34 @@ CREATE TABLE IF NOT EXISTS meeting_invites (
   joined_at DATETIME NULL,
   UNIQUE KEY uq_meeting_invite (meeting_id, user_id),
   CONSTRAINT fk_meeting_invite FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- meeting recordings (recorded in the host's browser, uploaded in chunks while the call runs)
+CREATE TABLE IF NOT EXISTS meeting_recordings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  meeting_id INT NOT NULL,
+  user_id INT NOT NULL,
+  file_path VARCHAR(255) NOT NULL,
+  mime VARCHAR(80) NOT NULL DEFAULT 'video/webm',
+  size BIGINT NOT NULL DEFAULT 0,
+  chunks INT NOT NULL DEFAULT 0,
+  duration_sec INT NULL,
+  status ENUM('recording','ready','failed') NOT NULL DEFAULT 'recording',
+  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  INDEX (meeting_id),
+  CONSTRAINT fk_meeting_recording FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- meeting transcript: one row per finished sentence, transcribed in each speaker's browser
+CREATE TABLE IF NOT EXISTS meeting_transcripts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  meeting_id INT NOT NULL,
+  user_id INT NULL,
+  speaker_name VARCHAR(120) NOT NULL,
+  text TEXT NOT NULL,
+  spoken_at DATETIME(3) NOT NULL,
+  INDEX (meeting_id, spoken_at),
+  CONSTRAINT fk_meeting_transcript FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -10,6 +10,7 @@ import SharePage from './pages/site/SharePage';
 // Admin panel is code-split so the public website stays fast
 const AdminRoutes = lazy(() => import('./AdminRoutes'));
 const Community = lazy(() => import('./pages/site/Community'));
+const GuestMeeting = lazy(() => import('./pages/meet/GuestMeeting'));
 
 export default function App() {
   return (
@@ -41,6 +42,15 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
       <Route path="d/:type/:id/:token" element={<SharePage />} />
+      {/* shareable meeting link: guests join public meetings, team members go to the panel */}
+      <Route
+        path="meet/:code"
+        element={
+          <Suspense fallback={<PageLoader />}>
+            <GuestMeeting />
+          </Suspense>
+        }
+      />
       <Route path="login" element={<Login />} />
       <Route path="forgot-password" element={<ForgotPassword />} />
       <Route path="reset-password" element={<ResetPassword />} />

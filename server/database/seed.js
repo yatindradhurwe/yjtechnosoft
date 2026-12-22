@@ -454,6 +454,9 @@ async function setupDatabase({ demo: withDemo = false, quiet = false } = {}) {
   // check-ins made before the source column existed came from the web panel (manual HR marks have no IP)
   await q("UPDATE attendance SET source = 'web' WHERE source IS NULL AND check_in_ip IS NOT NULL AND check_in IS NOT NULL");
   await addColumn('daily_reports', 'project_id', 'INT NULL');
+  // meetings: public links (guests without an account) and the AI summary of the transcript
+  await addColumn('meetings', 'is_public', 'TINYINT(1) NOT NULL DEFAULT 0');
+  await addColumn('meetings', 'ai_summary', 'MEDIUMTEXT NULL');
   if (!(await count('community_categories'))) {
     const cats = [['Thought of the Day', 'thought-of-the-day', '💭'], ['Technology', 'technology', '💻'], ['AI', 'ai', '🤖'], ['Coding', 'coding', '👨‍💻'], ['General', 'general', '💬']];
     await q('INSERT INTO community_categories (name, slug, emoji, sort_order) VALUES ?', [cats.map((c, i) => [...c, i])]);

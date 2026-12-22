@@ -513,4 +513,4 @@ async function chatTurn(messages, userText, user) {
   return { text: texts.join('\n\n'), actions };
 }
 
-module.exports = { chatTurn, buildKnowledge, TOOLS, HANDLERS };
+module.exports = { chatTurn, buildKnowledge, getClient, MODEL, TOOLS, HANDLERS };

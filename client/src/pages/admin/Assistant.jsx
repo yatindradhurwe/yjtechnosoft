@@ -32,7 +32,7 @@ function inline(text) {
 
 const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 
-function Markdown({ text = '' }) {
+export function Markdown({ text = '' }) {
   const lines = text.split('\n');
   const blocks = [];
   for (let i = 0; i < lines.length; ) {

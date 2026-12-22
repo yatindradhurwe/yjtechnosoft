@@ -13,6 +13,7 @@ const { makeUploader, UPLOAD_ROOT, IMAGE_EXT, DOC_EXT } = require('../middleware
 const { getSettings } = require('../utils/settings');
 const { notifyUsers, fire } = require('../services/push');
 const rt = require('../services/realtime');
+const { fixWebmDuration } = require('../utils/webmDuration');
 
 const router = express.Router();
 router.use(authenticate);
@@ -189,14 +190,18 @@ router.get(
 router.get('/presence', (req, res) => res.json({ online: rt.onlineUserIds() }));
 
 /** WebRTC ICE servers: public STUN plus the TURN server from Settings (needed behind strict NATs) */
+async function iceServers() {
+  const s = await getSettings();
+  const list = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const turn = String(s.turn_url || '').split(',').map((u) => u.trim()).filter(Boolean);
+  if (turn.length) list.push({ urls: turn, username: s.turn_username || '', credential: s.turn_credential || '' });
+  return list;
+}
+
 router.get(
   '/ice',
   asyncHandler(async (req, res) => {
-    const s = await getSettings();
-    const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-    const turn = String(s.turn_url || '').split(',').map((u) => u.trim()).filter(Boolean);
-    if (turn.length) iceServers.push({ urls: turn, username: s.turn_username || '', credential: s.turn_credential || '' });
-    res.json({ iceServers });
+    res.json({ iceServers: await iceServers() });
   })
 );
 
@@ -566,8 +571,12 @@ router.get(
 const code3 = (n) => Array.from(crypto.randomBytes(n), (b) => 'abcdefghijkmnopqrstuvwxyz'[b % 25]).join('');
 const newCode = () => `${code3(3)}-${code3(4)}-${code3(3)}`;
 
-const MEETING_SELECT = `mt.*, u.name AS host_name, c.name AS channel_name, c.type AS channel_type,
-  (SELECT COUNT(*) FROM meeting_invites i WHERE i.meeting_id = mt.id) AS invite_count`;
+const MEETING_SELECT = `mt.id, mt.code, mt.title, mt.description, mt.channel_id, mt.host_id, mt.scheduled_at, mt.duration_min, mt.status,
+  mt.is_public, mt.started_at, mt.ended_at, mt.created_at, (mt.ai_summary IS NOT NULL) AS has_summary,
+  u.name AS host_name, c.name AS channel_name, c.type AS channel_type,
+  (SELECT COUNT(*) FROM meeting_invites i WHERE i.meeting_id = mt.id) AS invite_count,
+  (SELECT COUNT(*) FROM meeting_recordings r WHERE r.meeting_id = mt.id AND r.status = 'ready') AS recording_count,
+  (SELECT COUNT(*) FROM meeting_transcripts t WHERE t.meeting_id = mt.id) AS transcript_count`;
 
 async function meetingAudience(m) {
   const invited = await query('SELECT user_id FROM meeting_invites WHERE meeting_id = ?', [m.id]);
@@ -576,6 +585,13 @@ async function meetingAudience(m) {
   ids.add(m.host_id);
   return [...ids];
 }
+
+/** Host, admins, invitees, channel members and anyone who joined can see recordings and transcripts */
+async function canSeeMeeting(m, user) {
+  if (user.role === 'admin' || m.host_id === user.id) return true;
+  return (await meetingAudience(m)).includes(user.id);
+}
+const canManageMeeting = (m, user) => m.host_id === user.id || user.role === 'admin';
 
 router.get(
   '/meetings',
@@ -619,6 +635,7 @@ router.post(
       scheduled_at: when,
       duration_min: Math.min(Math.max(Number(duration_min) || 30, 5), 600),
       status: 'scheduled',
+      is_public: req.body.access === 'public' || req.body.is_public === true ? 1 : 0,
     }]);
     const rows = [[r.insertId, req.user.id], ...invitees.map((id) => [r.insertId, id])];
     await query('INSERT IGNORE INTO meeting_invites (meeting_id, user_id) VALUES ?', [rows]);
@@ -667,8 +684,10 @@ router.put(
     if ('scheduled_at' in req.body) data.scheduled_at = req.body.scheduled_at ? String(req.body.scheduled_at).replace('T', ' ').slice(0, 19) : null;
     if (req.body.duration_min) data.duration_min = Math.min(Math.max(Number(req.body.duration_min) || 30, 5), 600);
     if (req.body.status === 'cancelled') data.status = 'cancelled';
+    if ('is_public' in req.body) data.is_public = req.body.is_public ? 1 : 0;
     if (data.scheduled_at && m.status !== 'live') Object.assign(data, { status: data.status || 'scheduled', reminded: 0 });
     if (Object.keys(data).length) await query('UPDATE meetings SET ? WHERE id = ?', [data, m.id]);
+    if (data.is_public === 0 && m.is_public) rt.kickGuests(m.id, req.user.name);
     const invitees = (Array.isArray(req.body.invitee_ids) ? req.body.invitee_ids : []).map(Number).filter(Boolean);
     if (invitees.length) await query('INSERT IGNORE INTO meeting_invites (meeting_id, user_id) VALUES ?', [invitees.map((id) => [m.id, id])]);
     const audience = (await meetingAudience(m)).filter((id) => id !== req.user.id);
@@ -684,13 +703,175 @@ router.delete(
     const m = await one('SELECT * FROM meetings WHERE code = ?', [req.params.code]);
     if (!m) throw new HttpError(404, 'Meeting not found');
     if (m.host_id !== req.user.id && req.user.role !== 'admin') throw new HttpError(403, 'Only the host can delete this meeting');
+    const recs = await query('SELECT file_path FROM meeting_recordings WHERE meeting_id = ?', [m.id]);
     await query('DELETE FROM meetings WHERE id = ?', [m.id]);
+    recs.forEach((r) => fs.promises.unlink(path.join(UPLOAD_ROOT, r.file_path)).catch(() => {}));
     res.json({ ok: true });
+  })
+);
+
+// --------------------------------------------------------------- recordings & transcript
+const recordingFile = (rec) => {
+  const full = path.join(UPLOAD_ROOT, rec.file_path);
+  return full.startsWith(path.join(UPLOAD_ROOT, 'meetings')) ? full : null;
+};
+
+/** Marks a recording as ready (or drops it when nothing was uploaded) and tells the audience */
+async function finalizeRecording(rec, durationSec) {
+  const full = recordingFile(rec);
+  const size = full && fs.existsSync(full) ? fs.statSync(full).size : 0;
+  if (!size) {
+    await query('DELETE FROM meeting_recordings WHERE id = ?', [rec.id]);
+    return null;
+  }
+  const started = new Date(String(rec.started_at).replace(' ', 'T'));
+  const secs = Math.max(1, Math.round(Number(durationSec) || (Date.now() - started) / 1000));
+  if (rec.mime === 'video/webm') await fixWebmDuration(full, secs * 1000).catch((e) => console.error('[recording] duration', e.message));
+  await query("UPDATE meeting_recordings SET status = 'ready', size = ?, duration_sec = ?, ended_at = NOW() WHERE id = ?", [fs.statSync(full).size, secs, rec.id]);
+  const m = await one('SELECT * FROM meetings WHERE id = ?', [rec.meeting_id]);
+  if (m) {
+    const audience = await meetingAudience(m);
+    rt.emitToUsers(audience, 'meet:changed', {});
+    fire(notifyUsers(audience, { title: `🎬 Recording of “${m.title}” is ready`, body: 'Watch or download it from Meetings', link: '/admin/meetings?scope=past', type: 'meeting' }));
+  }
+  return rec.id;
+}
+
+/** Recordings whose browser stopped uploading (tab closed, network lost) are finished by cron */
+async function finalizeStaleRecordings() {
+  const stale = await query("SELECT * FROM meeting_recordings WHERE status = 'recording' AND COALESCE(updated_at, started_at) < NOW() - INTERVAL 3 MINUTE");
+  for (const rec of stale) {
+    if (rt.activeRecordingId(rec.meeting_id) === rec.id) continue;
+    await finalizeRecording(rec).catch((e) => console.error('[recording] finalize', e.message));
+  }
+}
+
+async function ownRecording(req) {
+  const rec = await one('SELECT * FROM meeting_recordings WHERE id = ?', [req.params.id]);
+  if (!rec) throw new HttpError(404, 'Recording not found');
+  if (rec.user_id !== req.user.id) throw new HttpError(403, 'Not your recording');
+  return rec;
+}
+
+/** Recording upload: the recorder sends a chunk every few seconds, in order */
+router.post(
+  '/recordings/:id/chunk',
+  express.raw({ type: () => true, limit: '64mb' }),
+  asyncHandler(async (req, res) => {
+    const rec = await ownRecording(req);
+    if (rec.status !== 'recording') throw new HttpError(409, 'This recording has already finished');
+    const seq = Number(req.query.seq);
+    if (seq < rec.chunks) return res.json({ ok: true, duplicate: true });
+    if (seq !== rec.chunks) throw new HttpError(409, `Expected chunk ${rec.chunks}`);
+    const full = recordingFile(rec);
+    if (!full) throw new HttpError(400, 'Bad recording path');
+    if (Buffer.isBuffer(req.body) && req.body.length) await fs.promises.appendFile(full, req.body);
+    await query('UPDATE meeting_recordings SET chunks = chunks + 1, size = size + ?, updated_at = NOW() WHERE id = ?', [Buffer.isBuffer(req.body) ? req.body.length : 0, rec.id]);
+    res.json({ ok: true });
+  })
+);
+
+router.post(
+  '/recordings/:id/finish',
+  asyncHandler(async (req, res) => {
+    const rec = await ownRecording(req);
+    if (rec.status !== 'recording') return res.json({ ok: true });
+    const id = await finalizeRecording(rec, req.body.duration_sec);
+    res.json({ ok: true, id });
+  })
+);
+
+/** Watch / download (anyone who can see the meeting) */
+router.get(
+  '/recordings/:id/file',
+  asyncHandler(async (req, res) => {
+    const rec = await one('SELECT r.*, m.title FROM meeting_recordings r JOIN meetings m ON m.id = r.meeting_id WHERE r.id = ?', [req.params.id]);
+    if (!rec) throw new HttpError(404, 'Recording not found');
+    const m = await one('SELECT * FROM meetings WHERE id = ?', [rec.meeting_id]);
+    if (!(await canSeeMeeting(m, req.user))) throw new HttpError(403, 'You were not part of this meeting');
+    const full = recordingFile(rec);
+    if (!full || !fs.existsSync(full)) throw new HttpError(404, 'Recording file not found');
+    const ext = rec.mime === 'video/mp4' ? 'mp4' : 'webm';
+    const name = `${String(rec.title || 'meeting').replace(/[^\w\- ]+/g, '').trim() || 'meeting'} - ${String(rec.started_at).slice(0, 16).replace(':', '.')}.${ext}`;
+    res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.type(rec.mime);
+    res.sendFile(full);
+  })
+);
+
+router.delete(
+  '/recordings/:id',
+  asyncHandler(async (req, res) => {
+    const rec = await one('SELECT * FROM meeting_recordings WHERE id = ?', [req.params.id]);
+    if (!rec) throw new HttpError(404, 'Recording not found');
+    const m = await one('SELECT * FROM meetings WHERE id = ?', [rec.meeting_id]);
+    if (!canManageMeeting(m, req.user) && rec.user_id !== req.user.id) throw new HttpError(403, 'Only the host can delete recordings');
+    await query('DELETE FROM meeting_recordings WHERE id = ?', [rec.id]);
+    const full = recordingFile(rec);
+    if (full) fs.promises.unlink(full).catch(() => {});
+    res.json({ ok: true });
+  })
+);
+
+/** Recordings, transcript and AI summary of a meeting */
+router.get(
+  '/meetings/:code/notes',
+  asyncHandler(async (req, res) => {
+    const m = await one('SELECT * FROM meetings WHERE code = ?', [req.params.code]);
+    if (!m) throw new HttpError(404, 'Meeting not found');
+    if (!(await canSeeMeeting(m, req.user))) throw new HttpError(403, 'You were not part of this meeting');
+    const recordings = await query(`SELECT r.id, r.mime, r.size, r.duration_sec, r.status, r.started_at, r.ended_at, u.name AS recorded_by
+      FROM meeting_recordings r LEFT JOIN users u ON u.id = r.user_id WHERE r.meeting_id = ? ORDER BY r.started_at`, [m.id]);
+    const transcript = await query('SELECT id, user_id, speaker_name, text, spoken_at FROM meeting_transcripts WHERE meeting_id = ? ORDER BY spoken_at, id', [m.id]);
+    res.json({ recordings, transcript, summary: m.ai_summary, can_manage: canManageMeeting(m, req.user) });
+  })
+);
+
+router.delete(
+  '/meetings/:code/transcript',
+  asyncHandler(async (req, res) => {
+    const m = await one('SELECT * FROM meetings WHERE code = ?', [req.params.code]);
+    if (!m) throw new HttpError(404, 'Meeting not found');
+    if (!canManageMeeting(m, req.user)) throw new HttpError(403, 'Only the host can delete the transcript');
+    await query('DELETE FROM meeting_transcripts WHERE meeting_id = ?', [m.id]);
+    await query('UPDATE meetings SET ai_summary = NULL WHERE id = ?', [m.id]);
+    res.json({ ok: true });
+  })
+);
+
+/** AI summary of the transcript: overview, decisions and action items */
+router.post(
+  '/meetings/:code/summary',
+  asyncHandler(async (req, res) => {
+    const m = await one('SELECT * FROM meetings WHERE code = ?', [req.params.code]);
+    if (!m) throw new HttpError(404, 'Meeting not found');
+    if (!(await canSeeMeeting(m, req.user))) throw new HttpError(403, 'You were not part of this meeting');
+    const lines = await query('SELECT speaker_name, text, spoken_at FROM meeting_transcripts WHERE meeting_id = ? ORDER BY spoken_at, id', [m.id]);
+    if (!lines.length) throw new HttpError(400, 'This meeting has no transcript yet');
+    let text = lines.map((l) => `[${String(l.spoken_at).slice(11, 16)}] ${l.speaker_name}: ${l.text}`).join('\n');
+    if (text.length > 400000) text = text.slice(-400000);
+    const { getClient, MODEL } = require('../services/ai');
+    const client = await getClient();
+    const out = await client.messages.create({
+      model: MODEL,
+      max_tokens: 2000,
+      system: 'You write concise, accurate meeting notes from automatic speech-to-text transcripts, which can contain recognition mistakes. Use only what the transcript says. Write in the language most of the meeting used.',
+      messages: [{
+        role: 'user',
+        content: `Meeting: ${m.title}${m.description ? `\nAgenda: ${m.description}` : ''}\n\nTranscript:\n${text}\n\nWrite the notes in Markdown with these sections: **Summary** (3-5 sentences), **Key points** (bullets), **Decisions** (bullets, or "None recorded"), **Action items** (bullets as "Owner – task – due date if mentioned", or "None recorded").`,
+      }],
+    });
+    const summary = out.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+    await query('UPDATE meetings SET ai_summary = ? WHERE id = ?', [summary, m.id]);
+    res.json({ summary });
   })
 );
 
 /** Called every minute by cron: remind invitees 10 minutes before a scheduled meeting */
 async function meetingReminders() {
+  await finalizeStaleRecordings().catch((e) => console.error('[recording] stale', e.message));
   const due = await query("SELECT * FROM meetings WHERE status = 'scheduled' AND reminded = 0 AND scheduled_at IS NOT NULL AND scheduled_at <= NOW() + INTERVAL 10 MINUTE AND scheduled_at >= NOW() - INTERVAL 5 MINUTE");
   for (const m of due) {
     await query('UPDATE meetings SET reminded = 1 WHERE id = ?', [m.id]);
@@ -702,3 +883,4 @@ async function meetingReminders() {
 
 module.exports = router;
 module.exports.meetingReminders = meetingReminders;
+module.exports.iceServers = iceServers;

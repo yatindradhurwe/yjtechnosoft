@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import {
   ArrowLeft, AtSign, Bell, BellOff, CalendarPlus, Check, CornerUpLeft, Download, File as FileIcon, FileImage, FileText, FileVideo, FolderKanban, Hash,
   Loader2, LogOut, MessageSquarePlus, MessagesSquare, MoreHorizontal, Paperclip, Pencil, Plus, Search, Send, Settings2, Smile, Trash2, UserPlus,
-  Users, Video, X, Compass, Lock,
+  Users, Video, X, Compass, Lock, Globe,
 } from 'lucide-react';
 import api, { API_BASE, errMsg, getToken } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -257,17 +257,40 @@ function BrowseTeams({ open, onClose, onJoined }) {
 }
 
 /* ------------------------------------------------------------------ schedule meeting */
+/** Internal (team members only) or public (anyone with the link, no account) */
+export function AccessChoice({ value, onChange }) {
+  const opts = [
+    ['internal', Lock, 'Internal', 'Only people signed in to the panel can join'],
+    ['public', Globe, 'Public', 'Anyone with the link can join as a guest, no account needed'],
+  ];
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {opts.map(([v, I, t, d]) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onChange(v)}
+          className={cn('flex items-start gap-3 rounded-xl border p-3 text-left transition', value === v ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:bg-slate-50')}
+        >
+          <span className={cn('rounded-lg p-2', value === v ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500')}><I className="h-4 w-4" /></span>
+          <span><span className="block text-sm font-semibold text-navy-900">{t}</span><span className="text-xs text-slate-500">{d}</span></span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ScheduleMeeting({ open, onClose, channelId, onDone }) {
   const { user } = useAuth();
   const now = new Date(Date.now() + 30 * 60000);
   now.setMinutes(Math.ceil(now.getMinutes() / 15) * 15, 0, 0);
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const [f, setF] = useState({ title: '', description: '', scheduled_at: local, duration_min: 30 });
+  const [f, setF] = useState({ title: '', description: '', scheduled_at: local, duration_min: 30, access: 'internal' });
   const [invitees, setInvitees] = useState([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
-      setF({ title: '', description: '', scheduled_at: local, duration_min: 30 });
+      setF({ title: '', description: '', scheduled_at: local, duration_min: 30, access: 'internal' });
       setInvitees([]);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -312,6 +335,9 @@ export function ScheduleMeeting({ open, onClose, channelId, onDone }) {
             </select>
           </Field>
         </div>
+        <Field label="Who can join">
+          <AccessChoice value={f.access} onChange={(access) => setF({ ...f, access })} />
+        </Field>
         <Field label="Agenda">
           <textarea className="input" rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </Field>

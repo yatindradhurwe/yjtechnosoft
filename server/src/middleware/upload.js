@@ -43,7 +43,8 @@ const PRIVATE_FOLDERS = ['resumes', 'documents', 'receipts', 'vault', 'attendanc
 function privateUploads(req, res, next) {
   const folder = req.path.split('/')[1];
   // chat files are only served through /api/teams/files/:id, which checks channel membership
-  if (folder === 'chat') return res.status(403).send('Forbidden');
+  // meeting recordings likewise go through /api/teams/recordings/:id/file
+  if (folder === 'chat' || folder === 'meetings') return res.status(403).send('Forbidden');
   if (!PRIVATE_FOLDERS.includes(folder)) return next();
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : req.query.token;
