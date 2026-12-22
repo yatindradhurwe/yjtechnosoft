@@ -11,6 +11,7 @@ import { useSite } from '../context/SiteContext';
 import { asset, cn } from '../lib/utils';
 import { Avatar, PageLoader } from '../components/ui';
 import NotificationBell from '../components/admin/NotificationBell';
+import ErrorBoundary from '../components/ErrorBoundary';
 
 export const NAV = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard, end: true },
@@ -155,20 +156,24 @@ function Sidebar({ onNavigate }) {
   const { user } = useAuth();
   const { unread } = useRealtime();
   const { pathname } = useLocation();
-  const [closed, setClosed] = useState({});
+  // groups start closed, except the one holding the current page; a click opens or closes a group
+  const [toggled, setToggled] = useState({});
+  const holdsCurrent = (entry) => entry.items.some((it) => pathname === it.to || pathname.startsWith(`${it.to}/`));
+  const isOpen = (entry) => toggled[entry.group] ?? holdsCurrent(entry);
   return (
     <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4 thin-scroll">
       {NAV.filter((e) => visible(user, e)).map((entry) =>
         entry.group ? (
           <div key={entry.group} className="pt-3">
             <button
-              onClick={() => setClosed((c) => ({ ...c, [entry.group]: !c[entry.group] }))}
+              onClick={() => setToggled((t) => ({ ...t, [entry.group]: !isOpen(entry) }))}
+              aria-expanded={isOpen(entry)}
               className="flex w-full items-center justify-between px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/40 hover:text-white/60"
             >
               {entry.group}
-              <ChevronDown className={cn('h-3.5 w-3.5 transition', closed[entry.group] && '-rotate-90')} />
+              <ChevronDown className={cn('h-3.5 w-3.5 transition', !isOpen(entry) && '-rotate-90')} />
             </button>
-            {!closed[entry.group] &&
+            {isOpen(entry) &&
               entry.items.filter((it) => !it.roles || visible(user, it)).map((it) => (
                 <NavLink
                   key={it.to}
@@ -304,7 +309,9 @@ export default function AdminLayout() {
           </div>
         </header>
         <main className="p-4 sm:p-6 lg:p-8">
-          <Outlet />
+          <ErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

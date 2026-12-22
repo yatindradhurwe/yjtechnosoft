@@ -37,6 +37,14 @@ app.get('/api/health', async (req, res) => {
     res.status(503).json({ ok: false, database: 'error', error: `${e.code || ''} ${e.message}`.trim(), hint: 'Check DB_HOST, DB_NAME, DB_USER, DB_PASSWORD (or DATABASE_URL) and that the user has ALL PRIVILEGES on the database.' });
   }
 });
+// Errors that crashed a page in someone's browser, written to the server log (pm2 logs) so they can be fixed
+const clientErrorLimit = require('express-rate-limit')({ windowMs: 10 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+app.post('/api/client-errors', clientErrorLimit, (req, res) => {
+  const b = req.body || {};
+  const clip = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ⏎ ').slice(0, n);
+  console.error(`[client-error] ${clip(b.page, 200)} | ${clip(b.message, 500)} | ${clip(b.stack, 1500)} | component: ${clip(b.component, 800)} | build ${clip(b.build, 40)} | ${clip(req.get('user-agent'), 160)}`);
+  res.status(204).end();
+});
 // Employee mobile app (Flutter) – see docs/mobile-api.md
 app.use('/api/mobile/v1', require('./routes/mobile'));
 const marketing = require('./routes/marketing');

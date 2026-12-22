@@ -281,7 +281,7 @@ function KnowledgeOverview() {
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {data.sources.map((s) => {
+            {(data.sources || []).map((s) => {
               const canOpen = !s.admin || user.role === 'admin';
               const body = (
                 <>
@@ -291,6 +291,7 @@ function KnowledgeOverview() {
               );
               const cls = 'card block p-4 transition';
               if (!canOpen) return <div key={s.key} className={cls}>{body}</div>;
+              if (!s.link) return <div key={s.key} className={cls}>{body}</div>;
               return s.link.startsWith('#')
                 ? <a key={s.key} href={s.link} className={cn(cls, 'hover:border-brand-300')}>{body}</a>
                 : <Link key={s.key} to={s.link} className={cn(cls, 'hover:border-brand-300')}>{body}</Link>;
@@ -301,7 +302,7 @@ function KnowledgeOverview() {
           </p>
           <div className="card mt-4">
             <button className="flex w-full items-center justify-between px-5 py-3 text-left text-sm font-medium text-navy-900" onClick={() => setShowText((v) => !v)}>
-              <span>Preview the knowledge the AI reads ({Math.round(data.text.length / 1000)}k characters)</span>
+              <span>Preview the knowledge the AI reads ({Math.round((data.text || '').length / 1000)}k characters)</span>
               <span className="text-brand-600">{showText ? 'Hide' : 'Show'}</span>
             </button>
             {showText && <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap border-t border-slate-100 px-5 py-4 text-xs leading-relaxed text-slate-700">{data.text}</pre>}
