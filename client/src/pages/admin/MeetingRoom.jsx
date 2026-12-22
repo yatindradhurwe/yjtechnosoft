@@ -15,6 +15,7 @@ import {
 } from '../../lib/bgEffects';
 import { createMeetingRecorder, recorderMime } from '../../lib/meetRecorder';
 import { createTranscriber, speechSupported, TRANSCRIPT_LANGS } from '../../lib/speech';
+import { watchForFeedback } from '../../lib/feedbackGuard';
 
 const REACTIONS = ['👍', '❤️', '😂', '😮', '👏', '🎉'];
 const canShareScreen = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
@@ -825,6 +826,19 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  /* ---------- feedback guard: two devices in one room make the call howl, so mute this mic when it hears that */
+  const othersHere = Object.keys(peers).length > 0;
+  useEffect(() => {
+    const track = tracks.current.audio;
+    if (phase !== 'in' || !media.audio || !othersHere || !track) return undefined;
+    return watchForFeedback(track, () => {
+      if (!tracks.current.audio?.enabled) return;
+      tracks.current.audio.enabled = false;
+      updateMedia({ audio: false });
+      toast('Your microphone was muted because the call started to echo. Is another device in this room in the meeting? Use headphones, or keep only one device unmuted.', { icon: '🔇', duration: 9000 });
+    });
+  }, [phase, media.audio, othersHere, local.camStream]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- active speaker detection */
   useEffect(() => {
