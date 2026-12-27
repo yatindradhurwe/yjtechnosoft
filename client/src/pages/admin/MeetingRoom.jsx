@@ -32,11 +32,34 @@ function VideoEl({ stream, mirror, contain, className }) {
 
 function AudioEl({ stream }) {
   const ref = useRef();
+  // only the sound: some browsers hold back playback while a stream's video has no picture
+  const track = stream?.getAudioTracks()[0] || null;
   useEffect(() => {
-    if (!ref.current) return;
-    if (ref.current.srcObject !== stream) ref.current.srcObject = stream || null;
-    ref.current.play?.().catch(() => {});
-  }, [stream]);
+    const el = ref.current;
+    if (!el) return undefined;
+    el.srcObject = track ? new MediaStream([track]) : null;
+    if (!track) return undefined;
+    let done = false;
+    const events = ['click', 'touchend', 'keydown'];
+    const stopWaiting = () => events.forEach((e) => window.removeEventListener(e, play, true));
+    function play() {
+      el.play().then(() => {
+        stopWaiting();
+        if (!done) toast.dismiss('meet-sound');
+      }).catch((e) => {
+        // the browser wants a tap before it plays sound: ask for one and try again then
+        if (done || e.name !== 'NotAllowedError') return;
+        events.forEach((n) => window.addEventListener(n, play, true));
+        toast('Your browser blocked the sound. Tap anywhere to hear the others.', { id: 'meet-sound', icon: '🔈', duration: Infinity });
+      });
+    }
+    play();
+    return () => {
+      done = true;
+      stopWaiting();
+      toast.dismiss('meet-sound');
+    };
+  }, [track]);
   return <audio ref={ref} autoPlay />;
 }
 
@@ -322,10 +345,22 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
       const t = s.getAudioTracks()[0];
       t.enabled = mediaRef.current.audio;
       tracks.current.audio = t;
+      // headset unplugged or switched off (not fired by our own stop()): carry on with the default microphone
+      t.onended = async () => {
+        if (tracks.current.audio !== t) return;
+        setDeviceIds((d) => ({ ...d, audio: '' }));
+        if (await startAudio()) toast('Your microphone was disconnected. Now using the default microphone.', { icon: '🎙️' });
+        else toast.error('Your microphone was disconnected, so the others cannot hear you');
+      };
       await replaceTrack(0, t);
       refreshCamStream();
+      setMediaError((m) => (m.startsWith('Microphone') ? '' : m));
+      if (phaseRef.current === 'in') socketRef.current?.emit('meet:media', { audio: t.enabled });
       return true;
     } catch (e) {
+      // the button shows muted from here on, so a microphone that is still open must be silent too
+      if (tracks.current.audio) tracks.current.audio.enabled = false;
+      if (phaseRef.current === 'in') socketRef.current?.emit('meet:media', { audio: false });
       setMediaError('Microphone is blocked or not available. Allow microphone access in your browser to talk.');
       setMedia((m) => ({ ...m, audio: false }));
       return false;
@@ -403,7 +438,13 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
         return { ...cur, [peerId]: { ...p, camStream: new MediaStream([...prev, e.track]) } };
       });
     };
+    // both people see each other in the call even when no sound or video gets through, so say it
+    const warnBlocked = () => toast.error('Could not connect sound and video with someone in this call. A firewall or mobile network may be blocking it.', { id: `net-${peerId}`, duration: 10000 });
+    // a blocked connection does not always report "failed"
+    setTimeout(() => ['new', 'connecting'].includes(pc.connectionState) && warnBlocked(), 12000);
     pc.onconnectionstatechange = async () => {
+      if (pc.connectionState === 'connected') toast.dismiss(`net-${peerId}`);
+      if (pc.connectionState === 'failed') warnBlocked();
       if (pc.connectionState === 'failed' && entry.initiator) {
         try {
           const offer = await pc.createOffer({ iceRestart: true });
@@ -741,9 +782,12 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
   };
 
   const toggleAudio = async () => {
-    if (!tracks.current.audio) {
+    if (!tracks.current.audio || tracks.current.audio.readyState === 'ended') {
+      // no microphone yet: this click turns it on, it must not go on to toggle it off again
+      mediaRef.current = { ...mediaRef.current, audio: true };
       setMedia((m) => ({ ...m, audio: true }));
-      if (!(await startAudio(deviceIds.audio))) return;
+      if (!(await startAudio(deviceIds.audio)) && phaseRef.current === 'in') toast.error('Microphone is blocked or not available. Allow microphone access in your browser to talk.');
+      return;
     }
     const on = !mediaRef.current.audio || !tracks.current.audio.enabled;
     tracks.current.audio.enabled = on;
