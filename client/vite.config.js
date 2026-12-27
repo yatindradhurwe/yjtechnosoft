@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 // MediaPipe's segmentation runtime (virtual meeting backgrounds) is served from /mediapipe,
 // copied out of node_modules so the 14 MB wasm never has to be committed.
@@ -18,7 +19,12 @@ const mediapipeWasm = () => ({
     });
   },
   generateBundle() {
-    MP_FILES.forEach((n) => this.emitFile({ type: 'asset', fileName: `mediapipe/${n}`, source: fs.readFileSync(path.join(MP_DIR, n)) }));
+    MP_FILES.forEach((n) => {
+      const source = fs.readFileSync(path.join(MP_DIR, n));
+      this.emitFile({ type: 'asset', fileName: `mediapipe/${n}`, source });
+      // unpacked in the browser (bgEffects.js): the web server sends .wasm uncompressed
+      if (n.endsWith('.wasm')) this.emitFile({ type: 'asset', fileName: `mediapipe/${n}.gz`, source: zlib.gzipSync(source, { level: 9 }) });
+    });
   },
 });
 

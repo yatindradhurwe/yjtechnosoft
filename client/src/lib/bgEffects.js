@@ -1,77 +1,132 @@
 /**
- * Virtual meeting backgrounds: blur or replace what is behind the person.
+ * Camera effects for meetings: blur or replace what is behind the person, and
+ * camera tracking that keeps people centred while they move.
  *
- * The camera track is drawn into a canvas every frame. MediaPipe's selfie
- * segmenter (self-hosted under /mediapipe, loaded only when an effect is first
- * used) tells which pixels are the person; the person is drawn over a blurred
- * copy of the frame or over a background picture, and the canvas is captured
- * as a new video track that is sent to the call instead of the raw camera.
+ * Every camera frame goes through the graphics card (videoCompositor.js) into a
+ * canvas, which is captured as a new video track that is sent to the call instead
+ * of the raw camera. MediaPipe (self-hosted under /mediapipe, loaded only when an
+ * effect is first used) tells which pixels are the person and where the faces are.
  */
+import { createAutoFrame, FULL } from './autoFrame';
+import { createCompositor } from './videoCompositor';
 
 const BASE = '/mediapipe';
 const FPS = 24;
-const MASK_W = 256;
+const SIDES = [1280, 960, 640]; // longest side of the picture that is sent; slow devices go down a step
+const SLOW_MS = 50;
+const DETECT_MS = 160;
 const BG_KEY = 'meet-bg';
 const CUSTOM_KEY = 'meet-bg-custom';
+const TRACK_KEY = 'meet-camera-tracking';
 
-/* ------------------------------------------------------------------ segmenter */
-let segmenterPromise = null;
-function getSegmenter() {
-  if (!segmenterPromise) {
-    segmenterPromise = (async () => {
-      const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision');
+/* ------------------------------------------------------------------ models */
+let filesetPromise = null;
+/** The runtime is 14 MB: fetch the compressed copy that the build puts next to it where the browser can unpack it */
+function getFileset(FilesetResolver) {
+  if (!filesetPromise) {
+    filesetPromise = (async () => {
       const fileset = await FilesetResolver.forVisionTasks(BASE);
-      const make = (delegate) =>
-        ImageSegmenter.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: `${BASE}/selfie_segmenter.tflite`, delegate },
-          runningMode: 'VIDEO',
-          outputCategoryMask: false,
-          outputConfidenceMasks: true,
-        });
-      // CPU (XNNPACK) is faster than GPU for this tiny model: reading the mask back from the GPU stalls every frame
       try {
-        return await make('CPU');
+        const res = await fetch(`${fileset.wasmBinaryPath}.gz`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bytes = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        return { ...fileset, wasmBinaryPath: URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' })) };
       } catch {
-        return make('GPU');
+        return fileset;
       }
     })().catch((e) => {
-      segmenterPromise = null;
+      filesetPromise = null;
       throw e;
     });
   }
-  return segmenterPromise;
+  return filesetPromise;
 }
 
-/** Timer in a worker: keeps ticking when the tab is in the background (setInterval is throttled there) */
-function ticker(fps, fn) {
+/** Loads a model once and shares it; a failed load is tried again next time */
+const lazyModel = (load) => {
+  let promise = null;
+  return {
+    get() {
+      if (!promise) {
+        promise = (async () => {
+          const vision = await import('@mediapipe/tasks-vision');
+          return load(vision, await getFileset(vision.FilesetResolver));
+        })().catch((e) => {
+          promise = null;
+          throw e;
+        });
+      }
+      return promise;
+    },
+    reset() {
+      promise = null;
+    },
+  };
+};
+
+const segmenterFor = (file, w, h) => ({ w, h, model: lazyModel(async ({ ImageSegmenter }, fileset) => {
+  const make = (delegate) =>
+    ImageSegmenter.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: `${BASE}/${file}`, delegate },
+      runningMode: 'VIDEO',
+      outputCategoryMask: false,
+      outputConfidenceMasks: true,
+    });
+  // CPU (XNNPACK) is faster than GPU for this tiny model: reading the mask back from the GPU stalls every frame
   try {
-    const src = 'let t=null;onmessage=(e)=>{clearInterval(t);if(e.data>0)t=setInterval(()=>postMessage(0),e.data)}';
+    return await make('CPU');
+  } catch {
+    return make('GPU');
+  }
+}) });
+// made for wide pictures, and three times faster there; the square one is for phones held upright
+const WIDE = segmenterFor('selfie_segmenter_landscape.tflite', 256, 144);
+const TALL = segmenterFor('selfie_segmenter.tflite', 256, 256);
+const segmenterKind = (w, h) => (w > h ? WIDE : TALL);
+
+const detectorModel = lazyModel(({ FaceDetector }, fileset) =>
+  FaceDetector.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: `${BASE}/blaze_face_short_range.tflite`, delegate: 'CPU' },
+    runningMode: 'IMAGE',
+    minDetectionConfidence: 0.55,
+  }));
+
+// the segmenter is shared and only accepts rising timestamps
+let lastTs = 0;
+const nextTs = () => {
+  lastTs = Math.max(performance.now(), lastTs + 1);
+  return lastTs;
+};
+
+/**
+ * Timer in a worker: keeps running when the tab is in the background (timers are throttled there).
+ * The next tick is only asked for when a frame is done, so ticks cannot pile up on a slow device.
+ */
+function createTimer(fn) {
+  try {
+    const src = 'onmessage=(e)=>setTimeout(()=>postMessage(0),e.data)';
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     const w = new Worker(url);
     w.onmessage = fn;
-    w.postMessage(Math.round(1000 / fps));
-    return () => {
-      w.terminate();
-      URL.revokeObjectURL(url);
+    return {
+      next: (ms) => w.postMessage(ms),
+      stop: () => {
+        w.terminate();
+        URL.revokeObjectURL(url);
+      },
     };
   } catch {
-    const t = setInterval(fn, Math.round(1000 / fps));
-    return () => clearInterval(t);
+    let t = null;
+    return {
+      next: (ms) => { t = setTimeout(fn, ms); },
+      stop: () => clearTimeout(t),
+    };
   }
 }
 
-const canvasFilter = (() => {
-  try {
-    const c = document.createElement('canvas').getContext('2d');
-    c.filter = 'blur(2px)';
-    return c.filter === 'blur(2px)';
-  } catch {
-    return false;
-  }
-})();
-
 export const backgroundsSupported = () =>
-  typeof window !== 'undefined' && typeof WebAssembly === 'object' && !!HTMLCanvasElement.prototype.captureStream;
+  typeof window !== 'undefined' && typeof WebAssembly === 'object' && !!HTMLCanvasElement.prototype.captureStream
+  && typeof WebGL2RenderingContext !== 'undefined';
 
 /* ------------------------------------------------------------------ backgrounds */
 const cover = (ctx, img, w, h) => {
@@ -289,6 +344,9 @@ export function loadEffect() {
 }
 export const saveEffect = (e) => localStorage.setItem(BG_KEY, JSON.stringify(e));
 
+export const loadTracking = () => localStorage.getItem(TRACK_KEY) === '1';
+export const saveTracking = (on) => localStorage.setItem(TRACK_KEY, on ? '1' : '0');
+
 export function loadCustomImages() {
   try {
     const list = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]');
@@ -347,154 +405,254 @@ function customImage(id) {
 
 /* ------------------------------------------------------------------ processor */
 /**
- * createBackgroundProcessor().start(cameraTrack, effect) resolves to the processed
- * track. Calling start() again with another camera track or effect keeps the same
- * output track, so the call does not need to renegotiate.
+ * createCameraProcessor({ onFail }).start(cameraTrack, { effect, tracking }) resolves to the
+ * processed track, or to null if stop() or a newer start() came while the models were loading. Calling start()
+ * again with another camera or other options keeps the same output track, so the call does not need
+ * to renegotiate. onFail is called when frames cannot be processed any more.
  */
-export function createBackgroundProcessor() {
+export function createCameraProcessor({ onFail } = {}) {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
+  // Safari does not decode a video that is not in the page
+  video.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
+  const compositor = createCompositor();
+  // the finished frame is copied to a plain canvas: capturing that one also works while the tab is hidden
   const out = document.createElement('canvas');
-  const ctx = out.getContext('2d');
-  const small = document.createElement('canvas');
-  const smallCtx = small.getContext('2d', { willReadFrequently: false });
-  const maskCanvas = document.createElement('canvas');
-  const maskCtx = maskCanvas.getContext('2d');
-  const blurCanvas = document.createElement('canvas');
-  const blurCtx = blurCanvas.getContext('2d');
-  let maskData = null;
+  const ctx = out.getContext('2d', { alpha: false });
+  const segIn = document.createElement('canvas');
+  const segCtx = segIn.getContext('2d');
+  const detIn = document.createElement('canvas');
+  const detCtx = detIn.getContext('2d');
+  const backCanvas = { src: null, key: null, canvas: null };
+
   let effect = { type: 'none' };
-  let segmenter = null;
-  let stopTick = null;
+  let tracking = false;
+  let segmenter = null; // { kind, run }
+  let switching = false;
+  let detector = null;
+  let timer = null;
   let outTrack = null;
   let raw = null;
-  let busy = false;
-  let lastTs = 0;
-  let nextAllowed = 0;
+  let stopped = false;
+  let starts = 0;
+  let fails = 0;
+  let level = 0;
+  let timed = [];
+  let mask = null; // { data, w, h, at }
+  let frame = createAutoFrame();
+  let nextDetect = 0;
+  let look = 0;
 
-  const drawBackground = (W, H) => {
-    if (effect.type === 'blur' || effect.type === 'blur-light') {
-      const strong = effect.type === 'blur';
-      if (canvasFilter) {
-        ctx.filter = `blur(${strong ? 14 : 7}px)`;
-        ctx.drawImage(video, 0, 0, W, H);
-        ctx.filter = 'none';
-      } else {
-        const f = strong ? 14 : 7;
-        blurCanvas.width = Math.max(1, Math.round(W / f));
-        blurCanvas.height = Math.max(1, Math.round(H / f));
-        blurCtx.drawImage(video, 0, 0, blurCanvas.width, blurCanvas.height);
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(blurCanvas, 0, 0, W, H);
-      }
-      return;
+  /** The background picture in the shape of the output */
+  const backImage = (W, H) => {
+    const custom = effect.type === 'custom';
+    const img = custom ? customImage(effect.id) : presetCanvas(effect.id);
+    const ready = !!img && (img.complete === undefined || (img.complete && img.naturalWidth > 0));
+    if (backCanvas.src !== (ready ? img : null) || backCanvas.key !== `${W}x${H}` || !backCanvas.canvas) {
+      const c = document.createElement('canvas'); // a new canvas tells the compositor to upload it
+      c.width = W;
+      c.height = H;
+      const x = c.getContext('2d');
+      x.fillStyle = '#1e293b';
+      x.fillRect(0, 0, W, H);
+      if (ready) cover(x, img, W, H);
+      Object.assign(backCanvas, { src: ready ? img : null, key: `${W}x${H}`, canvas: c });
     }
-    const img = effect.type === 'custom' ? customImage(effect.id) : presetCanvas(effect.id);
-    if (img && (img.width || img.naturalWidth) && (img.complete === undefined || img.complete)) cover(ctx, img, W, H);
-    else {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, 0, W, H);
-    }
+    return backCanvas.canvas;
   };
 
-  const frame = () => {
-    // on a slow device, ticks pile up while a frame is processed: leave the page at least as much idle time as the frame took
-    const began = performance.now();
-    if (busy || began < nextAllowed || !segmenter || video.readyState < 2 || !video.videoWidth) return;
-    busy = true;
-    try {
-      const W = video.videoWidth;
-      const H = video.videoHeight;
-      if (out.width !== W || out.height !== H) {
-        out.width = W;
-        out.height = H;
-      }
-      const mh = Math.max(1, Math.round((MASK_W * H) / W));
-      if (small.width !== MASK_W || small.height !== mh) {
-        small.width = MASK_W;
-        small.height = mh;
-      }
-      smallCtx.drawImage(video, 0, 0, MASK_W, mh);
-      let ts = performance.now();
-      if (ts <= lastTs) ts = lastTs + 1;
-      lastTs = ts;
-      segmenter.segmentForVideo(small, ts, (result) => {
-        const masks = result.confidenceMasks || [];
-        const mask = masks[masks.length > 1 ? masks.length - 1 : 0];
-        if (!mask) return;
-        const mw = mask.width;
-        const mhh = mask.height;
-        const conf = mask.getAsFloat32Array();
-        if (maskCanvas.width !== mw || maskCanvas.height !== mhh || !maskData) {
-          maskCanvas.width = mw;
-          maskCanvas.height = mhh;
-          maskData = maskCtx.createImageData(mw, mhh);
-        }
-        const d = maskData.data;
-        for (let i = 0, j = 3; i < conf.length; i++, j += 4) {
-          // soften the edge: below 0.25 background, above 0.75 person
-          const v = (conf[i] - 0.25) * 2;
-          d[j] = v <= 0 ? 0 : v >= 1 ? 255 : v * 255;
-        }
-        maskCtx.putImageData(maskData, 0, 0);
-        masks.forEach((m) => m.close?.());
-      });
-      // person = frame cut out by the mask, then the new background behind it
-      ctx.save();
-      ctx.globalCompositeOperation = 'copy';
-      ctx.imageSmoothingEnabled = true;
-      if (canvasFilter) ctx.filter = 'blur(2px)';
-      ctx.drawImage(maskCanvas, 0, 0, W, H);
-      ctx.filter = 'none';
-      ctx.globalCompositeOperation = 'source-in';
-      ctx.drawImage(video, 0, 0, W, H);
-      ctx.globalCompositeOperation = 'destination-over';
-      drawBackground(W, H);
-      ctx.restore();
-    } catch (e) {
-      console.warn('[background]', e);
-    } finally {
-      busy = false;
-      const end = performance.now();
-      // twice the frame time idle: the other effect (background / recorder) and the call itself need the thread too
-      nextAllowed = end + 2 * (end - began);
+  const loadSegmenter = async (kind) => ({ kind, run: await kind.model.get() });
+
+  /** Finds the person in the part of the picture that is shown */
+  const segment = (vw, vh, crop) => {
+    const kind = segmenterKind(vw, vh);
+    if (kind !== segmenter.kind && !switching) {
+      // the phone was turned: go on with the current model until the better one is there
+      switching = true;
+      loadSegmenter(kind).then((x) => { segmenter = x; }).catch(() => {}).finally(() => { switching = false; });
     }
+    const { w: mw, h: mh } = segmenter.kind;
+    if (segIn.width !== mw || segIn.height !== mh) {
+      segIn.width = mw;
+      segIn.height = mh;
+    }
+    segCtx.drawImage(video, (crop.x - crop.s / 2) * vw, (crop.y - crop.s / 2) * vh, crop.s * vw, crop.s * vh, 0, 0, mw, mh);
+    let ok = false;
+    segmenter.run.segmentForVideo(segIn, nextTs(), (result) => {
+      const masks = result.confidenceMasks || [];
+      const m = masks[masks.length - 1];
+      if (!m) return;
+      const conf = m.getAsFloat32Array();
+      const now = performance.now();
+      const fresh = !mask || mask.w !== m.width || mask.h !== m.height || now - mask.at > 400;
+      if (!mask || mask.data.length !== conf.length) mask = { data: new Uint8Array(conf.length) };
+      mask.w = m.width;
+      mask.h = m.height;
+      mask.at = now;
+      const d = mask.data;
+      for (let i = 0; i < conf.length; i++) {
+        const v = conf[i] * 255;
+        const diff = v - d[i];
+        // steady where little changes (no flickering outline), immediate where the person really moved
+        d[i] = fresh ? v : d[i] + diff * Math.min(1, 0.35 + Math.abs(diff) / 110);
+      }
+      masks.forEach((x) => x.close?.());
+      ok = true;
+    });
+    return ok;
+  };
+
+  /**
+   * Looks for faces. The model sees 128×128 pixels, too few for someone sitting further away in a wide
+   * picture, so looks at the whole picture alternate with looks at square parts of it.
+   */
+  const detect = (vw, vh, now) => {
+    const side = Math.min(vw, vh);
+    const wide = vw >= vh;
+    const known = frame.candidates;
+    let r = { x: 0, y: 0, w: vw, h: vh };
+    look += 1;
+    if (look % 2) {
+      const room = Math.abs(vw - vh);
+      const centre = known.length ? known.reduce((n, f) => n + (wide ? f.x : f.y), 0) / known.length : [0.5, 0.25, 0.75][(look >> 1) % 3];
+      const at = Math.min(room, Math.max(0, centre * Math.max(vw, vh) - side / 2));
+      r = { x: wide ? at : 0, y: wide ? 0 : at, w: side, h: side };
+    }
+    const k = 256 / Math.max(r.w, r.h);
+    const dw = Math.round(r.w * k);
+    const dh = Math.round(r.h * k);
+    if (detIn.width !== dw || detIn.height !== dh) {
+      detIn.width = dw;
+      detIn.height = dh;
+    }
+    detCtx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, dw, dh);
+    const { detections } = detector.detect(detIn);
+    frame.see(detections.filter((d) => d.boundingBox).map(({ boundingBox: b }) => ({
+      x: (r.x + (b.originX + b.width / 2) / k) / vw,
+      y: (r.y + (b.originY + b.height / 2) / k) / vh,
+      w: b.width / k / vw,
+      h: b.height / k / vh,
+    })), now);
+  };
+
+  const render = () => {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (video.readyState < 2 || !vw) return;
+    const now = performance.now();
+    if (tracking && detector && now >= nextDetect) {
+      detect(vw, vh, now);
+      // on a slow device look less often instead of slowing the picture down
+      nextDetect = now + Math.max(DETECT_MS, 6 * (performance.now() - now));
+    }
+    const moved = frame.step(now, tracking);
+    const crop = moved.s > 0.998 ? FULL : moved;
+    const k = Math.min(1, SIDES[level] / Math.max(vw, vh));
+    const W = Math.round((vw * k) / 2) * 2;
+    const H = Math.round((vh * k) / 2) * 2;
+    const behind = effect.type !== 'none';
+    // without a cut-out nothing is drawn: the real background must never slip through
+    if (behind && !segment(vw, vh, crop)) throw new Error('No mask');
+    const blur = effect.type === 'blur' ? 2 : effect.type === 'blur-light' ? 1 : 0;
+    const ok = compositor.draw({ video, W, H, crop, mask: behind ? mask : null, blur, image: behind && !blur ? backImage(W, H) : null });
+    if (!ok) throw new Error('Graphics card not available');
+    if (out.width !== W || out.height !== H) {
+      out.width = W;
+      out.height = H;
+    }
+    ctx.drawImage(compositor.canvas, 0, 0);
+  };
+
+  /** A smaller picture that moves is better than a sharp one that stutters */
+  const adapt = (took) => {
+    timed.push(took);
+    if (timed.length < 6) return;
+    const typical = timed.sort((a, b) => a - b)[2]; // the first frames after a start are always slow, so not the average
+    timed = [];
+    if (typical < SLOW_MS || level >= SIDES.length - 1) return;
+    level = typical > 3 * SLOW_MS ? SIDES.length - 1 : level + 1;
+    const side = SIDES[level];
+    const wide = video.videoWidth >= video.videoHeight;
+    // the camera's own picture has to be read every frame too
+    raw?.applyConstraints?.({
+      width: { ideal: wide ? side : Math.round((side * 9) / 16) },
+      height: { ideal: wide ? Math.round((side * 9) / 16) : side },
+      frameRate: { ideal: FPS },
+    }).catch(() => {});
+  };
+
+  const tick = () => {
+    if (stopped) return;
+    const began = performance.now();
+    try {
+      render();
+      fails = 0;
+    } catch (e) {
+      fails += 1;
+      if (fails === 1) console.warn('[camera effects]', e);
+      if (fails > FPS * 4) {
+        // about four seconds without a picture: the next start loads the models afresh
+        WIDE.model.reset();
+        TALL.model.reset();
+        detectorModel.reset();
+        onFail?.(e);
+        return;
+      }
+    }
+    const took = performance.now() - began;
+    if (!fails) adapt(took);
+    // always leave the page some time: the call itself and the recorder run on the same thread
+    timer?.next(Math.max(1000 / FPS - took, took * 0.4, 4));
   };
 
   return {
-    get track() {
-      return outTrack;
-    },
-    async start(cameraTrack, eff) {
-      effect = eff;
-      if (!segmenter) segmenter = await getSegmenter();
+    async start(cameraTrack, options) {
+      starts += 1;
+      const mine = starts;
+      const cam = cameraTrack.getSettings?.() || {};
+      const [seg, det] = await Promise.all([
+        options.effect.type !== 'none' ? segmenter || loadSegmenter(segmenterKind(cam.width || 1280, cam.height || 720)) : segmenter,
+        options.tracking ? detector || detectorModel.get() : detector,
+      ]);
+      if (stopped || mine !== starts) return null;
+      segmenter = seg;
+      detector = det;
+      effect = options.effect;
+      if (options.tracking && !tracking) frame = createAutoFrame();
+      tracking = options.tracking;
       if (raw !== cameraTrack) {
         raw = cameraTrack;
+        mask = null;
+        frame = createAutoFrame();
+        if (!video.isConnected) document.body.appendChild(video);
         video.srcObject = new MediaStream([cameraTrack]);
         await video.play().catch(() => {});
+        if (stopped || mine !== starts) return null;
       }
       if (!outTrack || outTrack.readyState === 'ended') {
-        const s = cameraTrack.getSettings?.() || {};
-        out.width = s.width || 1280;
-        out.height = s.height || 720;
+        const k = Math.min(1, SIDES[level] / Math.max(cam.width || 1280, cam.height || 720));
+        out.width = Math.round(((cam.width || 1280) * k) / 2) * 2;
+        out.height = Math.round(((cam.height || 720) * k) / 2) * 2;
         outTrack = out.captureStream(FPS).getVideoTracks()[0];
         if ('contentHint' in outTrack) outTrack.contentHint = 'motion';
       }
-      if (!stopTick) stopTick = ticker(FPS, frame);
+      if (!timer) {
+        timer = createTimer(tick);
+        timer.next(0);
+      }
       return outTrack;
     },
-    setEffect(eff) {
-      effect = eff;
-    },
     stop() {
-      stopTick?.();
-      stopTick = null;
+      stopped = true;
+      timer?.stop();
+      timer = null;
       outTrack?.stop();
       outTrack = null;
       raw = null;
       video.srcObject = null;
+      video.remove();
+      compositor.dispose();
     },
   };
 }

@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Ban, Captions, CaptionsOff, ChevronLeft, Copy, Disc, Globe, Hand, ImagePlus, Info, Loader2, Lock, LogOut, MessageSquare, Mic, MicOff, Monitor, MonitorOff, MonitorUp,
-  MoreVertical, PhoneOff, Pin, PinOff, ScrollText, Send, Settings2, Smile, Sparkles, Square, UserMinus, Users, Video, VideoOff, X,
+  MoreVertical, PhoneOff, Pin, PinOff, ScanFace, ScrollText, Send, Settings2, Smile, Sparkles, Square, UserMinus, Users, Video, VideoOff, X,
 } from 'lucide-react';
 import api, { errMsg } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -11,7 +11,7 @@ import { useRealtime } from '../../context/RealtimeContext';
 import { Avatar, PageLoader, useConfirm } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import {
-  addCustomImage, backgroundsSupported, createBackgroundProcessor, loadCustomImages, loadEffect, PRESETS, presetThumb, removeCustomImage, saveEffect,
+  addCustomImage, backgroundsSupported, createCameraProcessor, loadCustomImages, loadEffect, loadTracking, PRESETS, presetThumb, removeCustomImage, saveEffect, saveTracking,
 } from '../../lib/bgEffects';
 import { createMeetingRecorder, recorderMime } from '../../lib/meetRecorder';
 import { createTranscriber, speechSupported, TRANSCRIPT_LANGS } from '../../lib/speech';
@@ -123,7 +123,7 @@ function CtlButton({ on = true, danger, onClick, title, children, badge, active 
 }
 
 /* ------------------------------------------------------------------ background picker */
-function BackgroundPicker({ value, onChange, loading, dark }) {
+function BackgroundPicker({ value, onChange, tracking, onTracking, loading, dark }) {
   const [custom, setCustom] = useState(loadCustomImages);
   const fileRef = useRef();
   const same = (e) => e.type === value.type && (e.id || null) === (value.id || null);
@@ -158,6 +158,23 @@ function BackgroundPicker({ value, onChange, loading, dark }) {
   };
   return (
     <div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={tracking}
+        onClick={() => onTracking(!tracking)}
+        className={cn('mb-4 flex w-full items-center gap-3 rounded-xl p-3 text-left transition', dark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-100 hover:bg-slate-200')}
+      >
+        <ScanFace className={cn('h-6 w-6 shrink-0', tracking ? 'text-brand-500' : dark ? 'text-white/60' : 'text-slate-500')} />
+        <span className="min-w-0 flex-1">
+          <span className={cn('block text-sm font-medium', dark ? 'text-white' : 'text-navy-900')}>Camera tracking</span>
+          <span className={cn('block text-xs', dark ? 'text-white/50' : 'text-slate-500')}>Follows you and zooms to keep everyone in the picture</span>
+        </span>
+        <span className={cn('relative h-6 w-10 shrink-0 rounded-full transition', tracking ? 'bg-brand-500' : dark ? 'bg-white/20' : 'bg-slate-300')}>
+          <span className={cn('absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', tracking && 'translate-x-4')} />
+        </span>
+      </button>
+      <p className={cn('mb-2 text-xs font-semibold uppercase', dark ? 'text-white/50' : 'text-slate-500')}>Blur</p>
       <div className="grid grid-cols-3 gap-2">
         {opt({ type: 'none' }, <span className="flex flex-col items-center gap-1"><Ban className="h-5 w-5" /> None</span>, 'No effect')}
         {opt({ type: 'blur-light' }, <span className="flex flex-col items-center gap-1"><Sparkles className="h-5 w-5 opacity-60" /> Slight blur</span>, 'Slightly blur your background')}
@@ -254,6 +271,7 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
   const [selfUser, setSelfUser] = useState(null);
   // backgrounds
   const [bg, setBg] = useState(loadEffect);
+  const [tracking, setTracking] = useState(loadTracking);
   const [bgLoading, setBgLoading] = useState(false);
   const [lobbyBg, setLobbyBg] = useState(false);
   // recording & transcript (state shared by the server)
@@ -268,11 +286,16 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
   const me = selfUser || account || { id: null, name: guestName || 'Guest' };
   const pcs = useRef(new Map()); // socketId -> { pc, pending: [], initiator }
   const iceServers = useRef([{ urls: 'stun:stun.l.google.com:19302' }]);
-  // video = raw camera, videoOut = what is sent and shown (camera with the background effect)
+  // video = raw camera, videoOut = what is sent and shown (camera with background effect and tracking)
   const tracks = useRef({ audio: null, video: null, videoOut: null, screen: null });
   const bgProc = useRef(null);
   const bgRef = useRef(bg);
   bgRef.current = bg;
+  const trackingRef = useRef(tracking);
+  trackingRef.current = tracking;
+  const applySeq = useRef(0); // the latest change of camera or effect wins
+  const failRef = useRef(null);
+  const runningFx = useRef(null); // the effects that are being applied now
   const recorder = useRef(null);
   const sceneRef = useRef(() => ({ tiles: [], screen: null }));
   const transcriber = useRef(null);
@@ -305,37 +328,48 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
   const sendersFor = (index) => [...pcs.current.values()].map(({ pc }) => pc.getTransceivers()[index]?.sender).filter(Boolean);
   const replaceTrack = (index, track) => Promise.all(sendersFor(index).map((s) => s.replaceTrack(track).catch(() => {})));
 
-  /** Sends the camera, or the camera through the background effect */
+  /** Sends the camera, or the camera through the effects */
   const applyVideoOut = useCallback(async () => {
+    applySeq.current += 1;
+    const seq = applySeq.current;
     const cam = tracks.current.video;
     let out = cam;
-    const eff = bgRef.current;
-    if (cam && eff.type !== 'none') {
+    if (cam && backgroundsSupported() && (bgRef.current.type !== 'none' || trackingRef.current)) {
       setBgLoading(true);
       try {
-        bgProc.current = bgProc.current || createBackgroundProcessor();
-        out = await bgProc.current.start(cam, eff);
+        bgProc.current = bgProc.current || createCameraProcessor({ onFail: () => failRef.current?.() });
+        const fx = { effect: bgRef.current, tracking: trackingRef.current };
+        out = await bgProc.current.start(cam, fx);
+        if (seq === applySeq.current) runningFx.current = fx;
       } catch (e) {
-        console.warn('[meet] background', e);
-        toast.error('Backgrounds could not be loaded on this device');
-        bgProc.current?.stop();
-        bgProc.current = null;
-        const none = { type: 'none' };
-        bgRef.current = none;
-        setBg(none);
-        saveEffect(none);
-        out = cam;
-      } finally {
-        setBgLoading(false);
+        if (seq !== applySeq.current) return;
+        console.warn('[meet] camera effects', e);
+        toast.error('Camera effects could not be loaded on this device');
+        // keep what already works: a blur that is on must not disappear because something else failed to load
+        const keep = runningFx.current && tracks.current.videoOut && tracks.current.videoOut !== cam ? runningFx.current : null;
+        bgRef.current = keep?.effect || { type: 'none' };
+        setBg(bgRef.current);
+        saveEffect(bgRef.current);
+        trackingRef.current = !!keep?.tracking;
+        setTracking(trackingRef.current);
+        saveTracking(trackingRef.current);
+        out = keep ? tracks.current.videoOut : cam;
       }
-    } else if (bgProc.current) {
-      bgProc.current.stop();
-      bgProc.current = null;
     }
-    if (tracks.current.video !== cam) return; // camera changed while the effect was loading
-    tracks.current.videoOut = out;
-    await replaceTrack(1, out);
-    refreshCamStream();
+    // something else was chosen, or the camera changed, while the effect was loading
+    if (seq !== applySeq.current) return;
+    setBgLoading(false);
+    if (tracks.current.videoOut !== out) {
+      tracks.current.videoOut = out;
+      await replaceTrack(1, out);
+      refreshCamStream();
+    }
+    // only now, so the others do not see a frozen picture in between
+    if (seq === applySeq.current && out === cam) {
+      bgProc.current?.stop();
+      bgProc.current = null;
+      runningFx.current = null;
+    }
   }, [refreshCamStream]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startAudio = useCallback(async (deviceId) => {
@@ -367,9 +401,14 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
     }
   }, [refreshCamStream]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // tracking zooms into the picture, so it asks the camera for more pixels
+  const cameraSize = () => (trackingRef.current && backgroundsSupported()
+    ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } }
+    : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } });
+
   const startVideo = useCallback(async (deviceId) => {
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } } });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: deviceId ? { exact: deviceId } : undefined, ...cameraSize() } });
       tracks.current.video?.stop();
       tracks.current.video = s.getVideoTracks()[0];
       await applyVideoOut();
@@ -385,8 +424,11 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
     tracks.current.video?.stop();
     tracks.current.video = null;
     tracks.current.videoOut = null;
+    applySeq.current += 1;
+    setBgLoading(false);
     bgProc.current?.stop();
     bgProc.current = null;
+    runningFx.current = null;
     await replaceTrack(1, null);
     refreshCamStream();
   }, [refreshCamStream]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -395,8 +437,17 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
     bgRef.current = eff;
     setBg(eff);
     saveEffect(eff);
-    if (bgProc.current && eff.type !== 'none') bgProc.current.setEffect(eff);
-    else if (tracks.current.video) await applyVideoOut();
+    if (tracks.current.video) await applyVideoOut();
+  };
+
+  const chooseTracking = async (on) => {
+    trackingRef.current = on;
+    setTracking(on);
+    saveTracking(on);
+    const cam = tracks.current.video;
+    if (!cam) return;
+    cam.applyConstraints?.(cameraSize()).catch(() => {});
+    await applyVideoOut();
   };
 
   // acquire camera + mic for the lobby preview
@@ -414,6 +465,7 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
     return () => {
       navigator.mediaDevices.removeEventListener?.('devicechange', listDevices);
       Object.values(tracks.current).forEach((t) => t?.stop());
+      applySeq.current += 1;
       bgProc.current?.stop();
       transcriber.current?.stop();
       recorder.current?.stop();
@@ -804,6 +856,18 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
     }
   };
 
+  // effects broke down during the call: never fall back to showing the real background
+  failRef.current = async () => {
+    if (bgRef.current.type === 'none') {
+      toast.error('Camera tracking stopped working and was turned off');
+      await chooseTracking(false);
+    } else {
+      toast.error('The background effect stopped working, so your camera was turned off');
+      await stopVideo();
+      updateMedia({ video: false });
+    }
+  };
+
   const stopShare = useCallback(async () => {
     tracks.current.screen?.stop();
     tracks.current.screen = null;
@@ -977,12 +1041,12 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
               {media.video && local.camStream?.getVideoTracks().length ? <VideoEl stream={local.camStream} mirror /> : (
                 <div className="flex h-full items-center justify-center"><Avatar src={me.avatar || me.employee_photo} name={me.name} size="h-24 w-24 text-3xl" /></div>
               )}
-              {bgLoading && <div className="absolute left-3 top-3 flex items-center gap-2 rounded-lg bg-black/60 px-3 py-1.5 text-xs"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Applying background…</div>}
+              {bgLoading && <div className="absolute left-3 top-3 flex items-center gap-2 rounded-lg bg-black/60 px-3 py-1.5 text-xs"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Applying effects…</div>}
               <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-3">
                 <CtlButton on={media.audio} onClick={toggleAudio} title={media.audio ? 'Turn off microphone' : 'Turn on microphone'}>{media.audio ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}</CtlButton>
                 <CtlButton on={media.video} onClick={toggleVideo} title={media.video ? 'Turn off camera' : 'Turn on camera'}>{media.video ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}</CtlButton>
                 {backgroundsSupported() && (
-                  <CtlButton active={lobbyBg || bg.type !== 'none'} onClick={() => setLobbyBg(!lobbyBg)} title="Backgrounds and effects"><Sparkles className="h-5 w-5" /></CtlButton>
+                  <CtlButton active={lobbyBg || tracking || bg.type !== 'none'} onClick={() => setLobbyBg(!lobbyBg)} title="Backgrounds and camera tracking"><Sparkles className="h-5 w-5" /></CtlButton>
                 )}
               </div>
             </div>
@@ -993,7 +1057,7 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
                   <p className="font-semibold text-white">Backgrounds and effects</p>
                   <button onClick={() => setLobbyBg(false)} className="rounded-lg p-1 text-white/60 hover:bg-white/10"><X className="h-4 w-4" /></button>
                 </div>
-                <BackgroundPicker value={bg} onChange={chooseBg} loading={bgLoading} dark />
+                <BackgroundPicker value={bg} onChange={chooseBg} tracking={tracking} onTracking={chooseTracking} loading={bgLoading} dark />
               </div>
             )}
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -1196,7 +1260,7 @@ export function MeetingRoomView({ code, meeting, setMeeting, me: account, socket
             {panel === 'effects' && (
               <div className="flex-1 overflow-y-auto p-4 thin-scroll">
                 {!media.video && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Turn on your camera to see the effect.</p>}
-                <BackgroundPicker value={bg} onChange={chooseBg} loading={bgLoading} />
+                <BackgroundPicker value={bg} onChange={chooseBg} tracking={tracking} onTracking={chooseTracking} loading={bgLoading} />
               </div>
             )}
             {panel === 'transcript' && (
