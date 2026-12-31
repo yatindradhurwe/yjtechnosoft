@@ -8,6 +8,7 @@ import { useSite } from '../../context/SiteContext';
 import { titleCase } from '../../lib/utils';
 import { PageHeader, Tabs, FormField, Spinner, PageLoader, Modal, Field, StatusBadge, Pagination, useConfirm, ImageUpload } from '../../components/ui';
 import DataTable from '../../components/ui/DataTable';
+import WhatsAppConnect from '../../components/admin/WhatsAppConnect';
 
 const MSG_HINT = 'Placeholders: {{client_name}} {{number}} {{date}} {{due_date}} {{valid_until}} {{amount}} {{balance}} {{title}} {{company}} {{link}}';
 
@@ -113,6 +114,7 @@ const SECTIONS = {
           { name: 'whatsapp_provider', label: 'Provider', type: 'select', noEmpty: true, options: [{ value: 'none', label: 'Disabled (click-to-chat links)' }, { value: 'meta', label: 'Meta WhatsApp Cloud API' }, { value: 'twilio', label: 'Twilio WhatsApp' }, { value: 'custom', label: 'Custom HTTP API' }] },
           { name: 'whatsapp_token', label: 'Access token (Meta)', type: 'password' }, { name: 'whatsapp_phone_id', label: 'Phone number ID (Meta)' }, { name: 'twilio_whatsapp_from', label: 'Twilio WhatsApp number', placeholder: '+14155238886' },
           { name: 'whatsapp_business_account_id', label: 'WhatsApp Business account ID (Meta)', hint: 'Needed for WhatsApp campaigns, to list your approved templates.' },
+          { name: 'whatsapp_login_config_id', label: 'WhatsApp login configuration ID', hint: 'Only if the Meta app uses “Facebook Login for Business”: a configuration with the WhatsApp permissions.' },
           { name: 'whatsapp_webhook_token', label: 'Webhook verify token', type: 'password', hint: 'Any secret word. Enter the same one in the Meta app with the webhook address shown under Marketing › WhatsApp Campaigns.' },
           { name: 'whatsapp_custom_url', label: 'Custom API URL', span: 2, hint: 'Placeholders {{to}} {{to10}} {{message}} {{file}} {{filename}}' },
           { name: 'whatsapp_admin_number', label: 'Admin WhatsApp (for alerts)' }, { name: 'enquiry_whatsapp_alert', label: 'WhatsApp me on new enquiry', type: 'switch' },
@@ -223,6 +225,12 @@ export function Settings() {
       setSaving(false);
     }
   };
+  // connecting changes saved settings: refresh only those fields, so other unsaved edits stay and an old token is never saved back
+  const refreshWhatsApp = async () => {
+    const { data: s } = await api.get('/settings');
+    const keys = ['whatsapp_provider', 'whatsapp_token', 'whatsapp_phone_id', 'whatsapp_business_account_id', 'whatsapp_webhook_token'];
+    setForm((f) => ({ ...f, ...Object.fromEntries(keys.map((k) => [k, s[k] ?? ''])) }));
+  };
   const sec = SECTIONS[tab];
   return (
     <div className="mx-auto max-w-5xl">
@@ -234,6 +242,7 @@ export function Settings() {
             <div key={g.title} className="card p-6">
               <h3 className={g.intro ? 'mb-1 flex items-center gap-2 font-semibold' : 'mb-5 flex items-center gap-2 font-semibold'}><g.icon className="h-5 w-5 text-brand-600" /> {g.title}</h3>
               {g.intro && <p className="mb-5 text-sm text-slate-500">{g.intro}</p>}
+              {g.channel === 'whatsapp' && <WhatsAppConnect onChange={refreshWhatsApp} />}
               <div className="grid gap-4 sm:grid-cols-2">
                 {g.fields.map((f) => <FormField key={f.name} field={f} value={form[f.name] ?? f.default} onChange={set} />)}
               </div>

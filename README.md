@@ -126,7 +126,7 @@ Every channel has a **Test** button. All sent, failed and skipped messages appea
 * **Custom** – any HTTP GET API, e.g. `https://sms.example.com/send?key=XXX&to={{to10}}&msg={{message}}`.
 
 **WhatsApp**
-* **Meta WhatsApp Cloud API** (official): permanent access token plus phone number ID from developers.facebook.com. PDFs are sent as WhatsApp documents through a signed link, so the server must be reachable from the internet.
+* **Meta WhatsApp Cloud API** (official): press **Connect WhatsApp** to log in with Facebook and pick a number, or use a permanent system user token. The token, number, account ID and webhook are filled in for you. It uses the Meta app and redirect address from *Facebook & Instagram*. PDFs are sent as WhatsApp documents through a signed link, so the server must be reachable from the internet.
 * **Twilio WhatsApp** or **Custom** HTTP API, for Indian WhatsApp panel providers. Placeholders: `{{to}} {{to10}} {{message}} {{file}} {{filename}}`.
 * When no WhatsApp API is configured, the panel opens a **click-to-chat** (`wa.me`) link with the message and the PDF link pre-filled. The WhatsApp **Test** button does the same.
 

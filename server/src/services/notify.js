@@ -158,7 +158,7 @@ async function sendWhatsApp({ to, message, documentUrl, filename, refType, refId
   }
   try {
     if (provider === 'meta') {
-      const url = `https://graph.facebook.com/v20.0/${s.whatsapp_phone_id}/messages`;
+      const url = `https://graph.facebook.com/v27.0/${s.whatsapp_phone_id}/messages`;
       const headers = { Authorization: `Bearer ${s.whatsapp_token}` };
       if (documentUrl) {
         await axios.post(

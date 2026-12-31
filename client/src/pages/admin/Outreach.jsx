@@ -298,7 +298,7 @@ export function WhatsAppCampaigns() {
       <DataTable
         loading={loading && !data}
         rows={rows}
-        empty={<EmptyState title="No WhatsApp campaigns" text="Needs the Meta WhatsApp Cloud API in Settings and an approved template." icon={MessageCircle} />}
+        empty={<EmptyState title="No WhatsApp campaigns" text="Connect WhatsApp in Settings › Integrations and get a template approved first." icon={MessageCircle} />}
         columns={[
           { key: 'name', label: 'Campaign', render: (r) => <div><p className="font-medium">{r.name}</p><p className="text-xs text-slate-500">{r.template_name}</p></div> },
           { key: 'status', label: 'Status', render: (r) => <div><StatusBadge status={r.status} />{(r.last_error || r.sample_error) && <p className="mt-1 flex max-w-xs gap-1 text-xs text-red-600"><AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {r.last_error || r.sample_error}</p>}</div> },

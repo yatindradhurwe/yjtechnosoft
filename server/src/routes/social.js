@@ -9,6 +9,7 @@ const { asyncHandler, HttpError } = require('../middleware/error');
 const { makeUploader, fileUrl, UPLOAD_ROOT } = require('../middleware/upload');
 const { getSettings } = require('../utils/settings');
 const S = require('../services/social');
+const W = require('../services/whatsappConnect');
 
 const router = express.Router();
 router.use(authenticate, authorize('accounts'));
@@ -178,16 +179,23 @@ router.post('/posts/:id/email', asyncHandler(async (req, res) => {
 const publicRouter = express.Router();
 publicRouter.get('/callback', asyncHandler(async (req, res) => {
   const s = await getSettings();
-  const back = (params) => res.redirect(`${(process.env.APP_URL || s.site_url || '').replace(/\/+$/, '')}/admin/social?${new URLSearchParams(params)}`);
   let state;
   try {
     state = jwt.verify(String(req.query.state || ''), SECRET());
   } catch { /* handled below */ }
-  if (state?.purpose !== 'social-connect') return back({ error: 'The connection request expired. Please try again.' });
+  // WhatsApp shares this address, so the Meta app needs only one redirect URI
+  const whatsapp = state?.purpose === 'whatsapp-connect';
+  const page = whatsapp ? '/admin/settings?tab=integrations&' : '/admin/social?';
+  const back = (params) => res.redirect(`${(process.env.APP_URL || s.site_url || '').replace(/\/+$/, '')}${page}${new URLSearchParams(params)}`);
+  if (!whatsapp && state?.purpose !== 'social-connect') return back({ error: 'The connection request expired. Please try again.' });
   const admin = await one("SELECT id FROM users WHERE id = ? AND role = 'admin' AND status = 'active'", [state.uid]);
   if (!admin) return back({ error: 'Only an admin can connect accounts.' });
-  if (!req.query.code) return back({ error: 'Facebook access was not granted.' });
+  if (!req.query.code) return back({ error: String(req.query.error_message || req.query.error_description || 'Facebook access was not granted.').slice(0, 300) });
   try {
+    if (whatsapp) {
+      const out = await W.begin(await S.tokenFromCode(String(req.query.code)), state.uid);
+      return back(out.numbers ? { wa: 'choose' } : { wa: 'connected', ...(out.warning ? { warning: out.warning.slice(0, 500) } : {}) });
+    }
     const count = await S.importAccounts(await S.tokenFromCode(String(req.query.code)), state.uid);
     return back(count ? { connected: count } : { error: 'No Facebook Page was shared. Connect again and select your Page and Instagram account.' });
   } catch (e) {

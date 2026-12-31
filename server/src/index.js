@@ -68,6 +68,7 @@ app.use('/api/contracts', require('./routes/contracts'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/marketing', marketing.router);
 app.use('/api/social', social.router);
+app.use('/api/whatsapp', require('./routes/whatsapp'));
 app.use('/api/prospects', prospects.router);
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/teams', require('./routes/teams'));

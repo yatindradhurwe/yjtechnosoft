@@ -41,13 +41,14 @@ async function graph(method, path, params, token) {
 // ---------------------------------------------------------------------------- connecting
 const redirectUri = async () => `${await publicBase()}/api/public/social/callback`;
 
-async function loginUrl(state) {
+async function loginUrl(state, { scopes = SCOPES, configId } = {}) {
   const s = await getSettings(true);
+  const config = scopes === SCOPES ? s.meta_login_config_id : configId;
   const u = new URL(`https://www.facebook.com/${VERSION}/dialog/oauth`);
   u.search = new URLSearchParams({
     client_id: s.meta_app_id, redirect_uri: await redirectUri(), state, response_type: 'code',
     // "Facebook Login for Business" apps choose permissions in a saved configuration
-    ...(s.meta_login_config_id ? { config_id: s.meta_login_config_id } : { scope: SCOPES.join(',') }),
+    ...(config ? { config_id: config } : { scope: scopes.join(',') }),
   });
   return u.toString();
 }
