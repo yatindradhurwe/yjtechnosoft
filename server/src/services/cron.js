@@ -11,6 +11,8 @@ const { formatDate, formatMoney } = require('../utils/helpers');
 const { sendDocument } = require('./documents');
 const { notifyRoles } = require('./push');
 const { processCampaigns } = require('./campaigns');
+const { processSocialPosts } = require('./social');
+const { processWhatsAppCampaigns } = require('./whatsappCampaigns');
 
 async function serverReminders() {
   const s = await getSettings();
@@ -76,6 +78,8 @@ function startCron() {
   cron.schedule('30 9 * * *', runDaily, { timezone: process.env.TZ || 'Asia/Kolkata' });
   // bulk email campaigns go out in rate-limited batches every minute
   cron.schedule('* * * * *', () => processCampaigns().catch((e) => console.error('[cron] campaigns failed:', e.message)));
+  cron.schedule('* * * * *', () => processSocialPosts().catch((e) => console.error('[cron] social posts failed:', e.message)));
+  cron.schedule('* * * * *', () => processWhatsAppCampaigns().catch((e) => console.error('[cron] WhatsApp campaigns failed:', e.message)));
   cron.schedule('* * * * *', () => require('../routes/teams').meetingReminders().catch((e) => console.error('[cron] meeting reminders failed:', e.message)));
   // project work updates still due: daily projects every working evening, weekly projects on Friday too
   cron.schedule('30 18 * * 1-6', () => {

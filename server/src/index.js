@@ -18,7 +18,8 @@ app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
 app.use(cors({ origin: (process.env.CORS_ORIGIN || '*').split(',').map((s) => s.trim()), credentials: true }));
 app.use(compression());
-app.use(express.json({ limit: '5mb' }));
+// the WhatsApp webhook signature is calculated over the exact bytes received
+app.use(express.json({ limit: '5mb', verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/public/whatsapp')) req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true }));
 if (process.env.NODE_ENV !== 'test') app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
@@ -49,6 +50,10 @@ app.post('/api/client-errors', clientErrorLimit, (req, res) => {
 app.use('/api/mobile/v1', require('./routes/mobile'));
 const marketing = require('./routes/marketing');
 app.use('/api/public/mail', marketing.publicRouter);
+const social = require('./routes/social');
+const prospects = require('./routes/prospects');
+app.use('/api/public/social', social.publicRouter);
+app.use('/api/public/whatsapp', prospects.webhookRouter);
 app.use('/api/public', require('./routes/public'));
 app.use('/api/meet', require('./routes/meetPublic'));
 app.use('/api/community', require('./routes/community'));
@@ -62,6 +67,8 @@ app.use('/api/recruitment', require('./routes/recruitment'));
 app.use('/api/contracts', require('./routes/contracts'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/marketing', marketing.router);
+app.use('/api/social', social.router);
+app.use('/api/prospects', prospects.router);
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/teams', require('./routes/teams'));
 app.use('/api', require('./routes/settings'));

@@ -322,6 +322,12 @@ function AudiencePicker({ value, onChange }) {
           </div>
         </Field>
       )}
+      {sel.includes('prospects') && value.prospect_ids?.length > 0 && (
+        <p className="text-sm">
+          Only the <b>{num(value.prospect_ids.length)}</b> prospects you selected.{' '}
+          <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => onChange({ ...value, prospect_ids: [] })}>Use all prospects</button>
+        </p>
+      )}
       {sel.includes('custom') && (
         <Field label="Email list" hint="One per line: email, or Name <email>, or Name, email. You can paste straight from Excel.">
           <textarea className="input min-h-[140px] font-mono text-xs" value={value.custom || ''} onChange={(e) => onChange({ ...value, custom: e.target.value })} placeholder={'rahul@example.com\nPriya Verma <priya@example.com>\nAman Gupta, aman@example.com'} />

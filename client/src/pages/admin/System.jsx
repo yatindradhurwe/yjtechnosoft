@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Settings as SettingsIcon, Save, Shield, Bell, BellRing, Send, UserCircle, KeyRound, Plus, Pencil, Trash2, Mail, MessageSquare, MessageCircle, Sparkles, Video } from 'lucide-react';
+import { Settings as SettingsIcon, Save, Shield, Bell, BellRing, Send, UserCircle, KeyRound, Plus, Pencil, Trash2, Mail, MessageSquare, MessageCircle, Sparkles, Video, Share2, MapPin } from 'lucide-react';
 import api, { errMsg } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
 import { useAuth } from '../../context/AuthContext';
@@ -112,9 +112,24 @@ const SECTIONS = {
         fields: [
           { name: 'whatsapp_provider', label: 'Provider', type: 'select', noEmpty: true, options: [{ value: 'none', label: 'Disabled (click-to-chat links)' }, { value: 'meta', label: 'Meta WhatsApp Cloud API' }, { value: 'twilio', label: 'Twilio WhatsApp' }, { value: 'custom', label: 'Custom HTTP API' }] },
           { name: 'whatsapp_token', label: 'Access token (Meta)', type: 'password' }, { name: 'whatsapp_phone_id', label: 'Phone number ID (Meta)' }, { name: 'twilio_whatsapp_from', label: 'Twilio WhatsApp number', placeholder: '+14155238886' },
+          { name: 'whatsapp_business_account_id', label: 'WhatsApp Business account ID (Meta)', hint: 'Needed for WhatsApp campaigns, to list your approved templates.' },
+          { name: 'whatsapp_webhook_token', label: 'Webhook verify token', type: 'password', hint: 'Any secret word. Enter the same one in the Meta app with the webhook address shown under Marketing › WhatsApp Campaigns.' },
           { name: 'whatsapp_custom_url', label: 'Custom API URL', span: 2, hint: 'Placeholders {{to}} {{to10}} {{message}} {{file}} {{filename}}' },
           { name: 'whatsapp_admin_number', label: 'Admin WhatsApp (for alerts)' }, { name: 'enquiry_whatsapp_alert', label: 'WhatsApp me on new enquiry', type: 'switch' },
         ],
+      },
+      {
+        title: 'Facebook & Instagram', icon: Share2,
+        intro: 'Needed to post from Marketing › Social Posts. Create an app at developers.facebook.com, add the redirect address shown on the Social Posts page, then press Connect there. The app secret also verifies WhatsApp replies.',
+        fields: [
+          { name: 'meta_app_id', label: 'Meta app ID' }, { name: 'meta_app_secret', label: 'Meta app secret', type: 'password' },
+          { name: 'meta_login_config_id', label: 'Login configuration ID', hint: 'Only if the app uses “Facebook Login for Business”. Leave empty otherwise.' },
+        ],
+      },
+      {
+        title: 'Google Maps', icon: MapPin,
+        intro: 'Used by Marketing › Find Businesses. In Google Cloud, enable “Places API (New)” with billing and create an API key restricted to that API. Google charges per search after its monthly free allowance.',
+        fields: [{ name: 'google_places_api_key', label: 'Places API key', type: 'password', span: 2 }],
       },
       {
         title: 'Push notifications (web & mobile app)', icon: BellRing, channel: 'push',

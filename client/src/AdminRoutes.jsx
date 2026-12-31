@@ -16,6 +16,8 @@ import Teams from './pages/admin/Teams';
 import Meetings from './pages/admin/Meetings';
 import MeetingRoom from './pages/admin/MeetingRoom';
 import { RealtimeProvider } from './context/RealtimeContext';
+import Social from './pages/admin/Social';
+import { FindBusinesses, Prospects, WhatsAppCampaigns } from './pages/admin/Outreach';
 import { Campaigns, CampaignForm, CampaignView, EmailTemplates, Unsubscribes } from './pages/admin/Marketing';
 
 const ACC = ['accounts'];
@@ -72,6 +74,12 @@ export default function AdminRoutes() {
         <Route path="contract-templates" element={guard(ACC, <ContractTemplates />)} />
         <Route path="vault" element={guard([...ACC, ...HR], <Vault />)} />
         <Route path="projects/:id" element={guard([...ACC, ...HR], <ProjectView />)} />
+
+        {/* social posting & outreach */}
+        <Route path="social" element={guard(ACC, <Social />)} />
+        <Route path="find-businesses" element={guard(ACC, <FindBusinesses />)} />
+        <Route path="prospects" element={guard(ACC, <Prospects />)} />
+        <Route path="whatsapp-campaigns" element={guard(ACC, <WhatsAppCampaigns />)} />
 
         {/* email marketing */}
         <Route path="campaigns" element={guard(ACC, <Campaigns />)} />

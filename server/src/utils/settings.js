@@ -14,6 +14,7 @@ const PRIVATE_KEYS = [
   'bank_account_holder', 'bank_account_number', 'bank_ifsc', 'bank_branch', 'bank_account_type', 'bank_name', 'upi_id',
   'office_ip_whitelist', 'notify_admin_emails', 'vapid_private_key', 'fcm_service_account', 'anthropic_api_key',
   'turn_url', 'turn_username', 'turn_credential',
+  'meta_app_id', 'meta_app_secret', 'meta_login_config_id', 'google_places_api_key', 'whatsapp_business_account_id', 'whatsapp_webhook_token',
 ];
 
 async function getSettings(force = false) {

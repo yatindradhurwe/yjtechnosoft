@@ -1154,3 +1154,107 @@ CREATE TABLE IF NOT EXISTS project_updates (
   CONSTRAINT fk_project_update_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
   CONSTRAINT fk_project_update_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================================ SOCIAL POSTING & OUTREACH
+CREATE TABLE IF NOT EXISTS social_accounts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  platform ENUM('facebook','instagram') NOT NULL,
+  external_id VARCHAR(50) NOT NULL,
+  name VARCHAR(190),
+  picture TEXT,
+  access_token TEXT NOT NULL,
+  status ENUM('active','error') NOT NULL DEFAULT 'active',
+  last_error VARCHAR(500),
+  connected_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_social_account (platform, external_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS social_posts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  caption TEXT,
+  link VARCHAR(500),
+  media TEXT,
+  status ENUM('draft','scheduled','publishing','published','partial','failed') NOT NULL DEFAULT 'draft',
+  scheduled_at DATETIME NULL,
+  published_at DATETIME NULL,
+  created_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX (status, scheduled_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS social_post_targets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  post_id INT NOT NULL,
+  account_id INT NULL,
+  platform ENUM('facebook','instagram') NOT NULL,
+  account_name VARCHAR(190),
+  status ENUM('pending','publishing','published','failed') NOT NULL DEFAULT 'pending',
+  external_id VARCHAR(100),
+  permalink VARCHAR(500),
+  error VARCHAR(500),
+  claimed_at DATETIME NULL,
+  published_at DATETIME NULL,
+  UNIQUE KEY uniq_post_account (post_id, account_id),
+  FOREIGN KEY (post_id) REFERENCES social_posts(id) ON DELETE CASCADE,
+  FOREIGN KEY (account_id) REFERENCES social_accounts(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Contact details come from the business's own website or are typed in. From Google only the
+-- place ID is kept: its terms do not allow storing names, addresses or phone numbers.
+CREATE TABLE IF NOT EXISTS prospects (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  place_id VARCHAR(190) NULL UNIQUE,
+  name VARCHAR(190) NOT NULL,
+  category VARCHAR(120),
+  website VARCHAR(500),
+  email VARCHAR(190),
+  phone VARCHAR(30),
+  whatsapp VARCHAR(30),
+  status ENUM('new','contacted','interested','not_interested') NOT NULL DEFAULT 'new',
+  notes TEXT,
+  source ENUM('website','manual') NOT NULL DEFAULT 'manual',
+  whatsapp_opt_in TINYINT(1) NOT NULL DEFAULT 0,
+  opt_in_note VARCHAR(255),
+  opt_in_at DATETIME NULL,
+  created_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX (email), INDEX (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS whatsapp_opt_outs (
+  phone VARCHAR(20) PRIMARY KEY,
+  reason VARCHAR(255),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS whatsapp_campaigns (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(200) NOT NULL,
+  template_name VARCHAR(190) NOT NULL,
+  template_language VARCHAR(20) NOT NULL,
+  header_type ENUM('none','image','video') NOT NULL DEFAULT 'none',
+  media_url VARCHAR(500),
+  body_text TEXT,
+  params TEXT,
+  status ENUM('sending','paused','sent','cancelled') NOT NULL DEFAULT 'sending',
+  last_error VARCHAR(500),
+  completed_at DATETIME NULL,
+  created_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS whatsapp_campaign_recipients (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  campaign_id INT NOT NULL,
+  prospect_id INT NULL,
+  phone VARCHAR(20) NOT NULL,
+  name VARCHAR(190),
+  status ENUM('pending','sending','sent','delivered','read','failed','skipped') NOT NULL DEFAULT 'pending',
+  message_id VARCHAR(190),
+  error VARCHAR(500),
+  sent_at DATETIME NULL,
+  UNIQUE KEY uniq_wa_campaign_phone (campaign_id, phone),
+  INDEX (message_id),
+  FOREIGN KEY (campaign_id) REFERENCES whatsapp_campaigns(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

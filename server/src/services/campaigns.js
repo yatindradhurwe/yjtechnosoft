@@ -15,6 +15,8 @@ const SOURCES = {
   subscribers: { label: 'Newsletter subscribers', sql: "SELECT email, NULL AS name, NULL AS company, NULL AS phone FROM subscribers WHERE status = 'active'" },
   clients: { label: 'Clients', sql: "SELECT email, COALESCE(NULLIF(contact_person, ''), name) AS name, name AS company, COALESCE(whatsapp, phone) AS phone FROM clients WHERE status = 'active' AND email <> ''" },
   leads: { label: 'Leads / enquiries', sql: "SELECT email, name, company, phone FROM enquiries WHERE email <> ''" },
+  // business inboxes: the name is the company, so {{name}} falls back to "there"
+  prospects: { label: 'Prospects (found businesses)', sql: "SELECT email, NULL AS name, name AS company, COALESCE(whatsapp, phone) AS phone FROM prospects WHERE status <> 'not_interested' AND email <> ''" },
   employees: { label: 'Employees', sql: "SELECT email, name, NULL AS company, phone FROM employees WHERE status = 'active' AND email <> ''" },
   applicants: { label: 'Job applicants', sql: "SELECT email, name, NULL AS company, phone FROM job_applications WHERE email <> ''" },
 };
@@ -43,6 +45,7 @@ async function buildAudience(audience = {}) {
     let rows;
     if (key === 'custom') rows = parseCustomList(audience.custom);
     else if (key === 'leads' && audience.lead_status?.length) rows = await query(`${SOURCES.leads.sql} AND status IN (?)`, [audience.lead_status]);
+    else if (key === 'prospects' && audience.prospect_ids?.length) rows = await query(`${SOURCES.prospects.sql} AND id IN (?)`, [audience.prospect_ids]);
     else rows = await query(SOURCES[key].sql);
     bySource[key] = 0;
     for (const r of rows) {

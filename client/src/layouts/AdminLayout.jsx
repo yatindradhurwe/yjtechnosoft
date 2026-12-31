@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Image, Briefcase, FileText, MessageSquareQuote, Users, Building2, Cpu, BarChart3, BadgeIndianRupee, HelpCircle, FileStack,
   Inbox, Mail, Receipt, FileSpreadsheet, Wallet, Package, Server, CreditCard, UserCog, CalendarCheck, CalendarOff, PartyPopper, Banknote, Network,
   BadgeCheck, CalendarRange, Megaphone, UserPlus, ClipboardList, FileSignature, FolderKanban, ListTodo, NotebookPen, Settings, Shield, Bell, LogOut,
-  Menu, X, ChevronDown, UserCircle, ExternalLink, Clock, Layers, FolderLock, Rocket, Send, LayoutTemplate, MailX, MessagesSquare, Sparkles, BookOpen, MessageCircle, Video } from 'lucide-react';
+  Menu, X, ChevronDown, UserCircle, ExternalLink, Clock, Layers, FolderLock, Rocket, Send, LayoutTemplate, MailX, MessagesSquare, Sparkles, BookOpen, MessageCircle, Video, Share2, MapPin, Contact } from 'lucide-react';
 import { useRealtime } from '../context/RealtimeContext';
 import { useAuth } from '../context/AuthContext';
 import { useSite } from '../context/SiteContext';
@@ -82,10 +82,14 @@ export const NAV = [
     ],
   },
   {
-    group: 'Email Marketing',
+    group: 'Marketing',
     roles: ['accounts'],
     items: [
-      { label: 'Campaigns', to: '/admin/campaigns', icon: Send },
+      { label: 'Social Posts', to: '/admin/social', icon: Share2 },
+      { label: 'Find Businesses', to: '/admin/find-businesses', icon: MapPin },
+      { label: 'Prospects', to: '/admin/prospects', icon: Contact },
+      { label: 'WhatsApp Campaigns', to: '/admin/whatsapp-campaigns', icon: MessageCircle },
+      { label: 'Email Campaigns', to: '/admin/campaigns', icon: Send },
       { label: 'Email Templates', to: '/admin/email-templates', icon: LayoutTemplate },
       { label: 'Do-not-email List', to: '/admin/unsubscribes', icon: MailX },
     ],
