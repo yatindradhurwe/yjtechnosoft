@@ -89,7 +89,7 @@ export default function WhatsAppConnect({ onChange }) {
       <p className="mt-3 text-xs text-slate-500">Redirect address for the Meta app: <code className="break-all">{info.callback_url}</code></p>
 
       <Modal open={token !== null} onClose={() => setToken(null)} title="Connect with an access token" size="max-w-lg" footer={<button type="button" className="btn-primary" onClick={connectToken} disabled={busy || !token}>Connect</button>}>
-        <Field label="System user access token" hint="Needs whatsapp_business_management, whatsapp_business_messaging and business_management. Choose “Never” as the expiry to keep it permanent.">
+        <Field label="System user access token" hint="Needs whatsapp_business_management and whatsapp_business_messaging. Choose “Never” as the expiry to keep it permanent.">
           <textarea className="input min-h-[110px] font-mono text-xs" value={token || ''} onChange={(e) => setToken(e.target.value)} />
         </Field>
       </Modal>

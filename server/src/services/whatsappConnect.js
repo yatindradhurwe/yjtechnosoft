@@ -7,7 +7,8 @@ const { getSettings, setSettings } = require('../utils/settings');
 const { HttpError } = require('../middleware/error');
 const { graph, publicBase, loginUrl } = require('./social');
 
-const SCOPES = ['whatsapp_business_management', 'whatsapp_business_messaging', 'business_management'];
+// business_management is left out: Meta rejects the login when the app does not have that permission
+const SCOPES = ['whatsapp_business_management', 'whatsapp_business_messaging'];
 const NUMBER_FIELDS = 'id,display_phone_number,verified_name,quality_rating,platform_type,code_verification_status';
 const PENDING_MS = 15 * 60 * 1000;
 /** Logins waiting for a number to be chosen, by admin user id. In memory only: the token is not saved until then. */
@@ -42,6 +43,9 @@ async function inspect(token) {
 async function findNumbers(token, info) {
   const wabas = new Set((info?.granular_scopes || []).filter((g) => g.scope.startsWith('whatsapp_business_')).flatMap((g) => g.target_ids || []));
   let problem;
+  // Meta leaves the IDs out when access to every account was granted
+  const saved = (await getSettings(true)).whatsapp_business_account_id;
+  if (!wabas.size && saved) wabas.add(saved);
   if (!wabas.size) {
     try {
       for (const b of await all('me/businesses', { fields: 'id' }, token)) {
@@ -61,6 +65,7 @@ async function findNumbers(token, info) {
       }));
     } catch (e) { problem = e; }
   }
+  if (!wabas.size) throw new HttpError(400, 'Facebook did not say which WhatsApp account to use. Copy the WhatsApp Business account ID from WhatsApp Manager into Settings, save, then connect again.');
   if (!numbers.length && problem) throw new HttpError(400, `WhatsApp: ${problem.message}`);
   return numbers;
 }
