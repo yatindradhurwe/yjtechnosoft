@@ -159,6 +159,15 @@ export function FindBusinesses() {
     setSel([]);
     toast.success(`${Object.keys(out).length} prospect(s) saved`);
   };
+  /** Saves the website's contact details, or opens the form when there are none to save */
+  const addOne = async (p) => {
+    const c = contacts[p.place_id];
+    if (p.website && !c?.error && (!c || c.busy || c.email || c.phone || c.whatsapp)) {
+      const out = await save([p]);
+      if (out[p.place_id]) return toast.success(`${p.name} added to prospects`);
+    }
+    return setManual({ place: p, value: { ...BLANK, category: what.trim(), place_id: p.place_id } });
+  };
   /** Email and SMS are sent by the server to saved prospects, so those are saved first */
   const message = async (channel, list) => {
     const out = channel === 'whatsapp' ? {} : await save(list);
@@ -203,11 +212,11 @@ export function FindBusinesses() {
               { key: 'phone', label: 'Phone', render: (p) => { const c = prospectOf(p) || contacts[p.id]; return <span className="whitespace-nowrap">{p.phone || c?.phone || c?.whatsapp || '—'}</span>; } },
               { key: 'website', label: 'Website', render: (p) => (p.website ? <a className="text-brand-700 hover:underline" href={p.website} target="_blank" rel="noreferrer">{host(p.website)}</a> : '—') },
               { key: 'rating', label: 'Rating', render: (p) => (p.rating ? `${p.rating} (${num(p.reviews)})` : '—') },
-              { key: 'r', label: 'Saved', render: (p) => {
+              { key: 'r', label: 'Prospect', render: (p) => {
                 const st = state[p.id];
                 if (st?.busy) return <Spinner className="h-4 w-4" />;
                 if (isSaved(p)) return <span className="text-sm text-emerald-700">{st?.message || 'Saved'}</span>;
-                return <div className="text-sm">{st && <p className="text-amber-700">{st.message}</p>}{(!p.website || st) && <button className="font-medium text-brand-700 hover:underline" onClick={() => setManual({ ...BLANK, place_id: p.id })}>Add by hand</button>}</div>;
+                return <div className="text-sm">{st && <p className="text-amber-700">{st.message}</p>}<button type="button" className="btn-outline btn-sm whitespace-nowrap" disabled={saving} aria-label={`Add ${p.name} as prospect`} onClick={() => addOne(p)}><Plus className="h-3.5 w-3.5" /> Add as prospect</button></div>;
               } },
               { key: 'send', label: 'Send', render: (p) => {
                 const who = person(p);
@@ -226,7 +235,7 @@ export function FindBusinesses() {
         </>
       )}
       {msg && <DirectMessage {...msg} onClose={() => setMsg(null)} onSent={() => { setMsg(null); setSel([]); }} />}
-      {manual && <ProspectEditor value={manual} onClose={() => setManual(null)} onSaved={(prospect) => { setState((s) => ({ ...s, [manual.place_id]: { saved: true, message: 'Saved', prospect } })); setManual(null); }} />}
+      {manual && <ProspectEditor value={manual.value} place={manual.place} onClose={() => setManual(null)} onSaved={(prospect) => { setState((s) => ({ ...s, [manual.place.place_id]: { saved: true, message: 'Saved', prospect } })); setManual(null); }} />}
     </div>
   );
 }
@@ -234,7 +243,7 @@ export function FindBusinesses() {
 /* ====================================================================== prospects */
 const BLANK = { name: '', category: '', website: '', email: '', phone: '', whatsapp: '', status: 'new', notes: '', whatsapp_opt_in: 0, opt_in_note: '' };
 
-function ProspectEditor({ value, onClose, onSaved }) {
+function ProspectEditor({ value, place, onClose, onSaved }) {
   const [p, setP] = useState(value);
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
@@ -253,6 +262,7 @@ function ProspectEditor({ value, onClose, onSaved }) {
   };
   return (
     <Modal open onClose={onClose} title={p.id ? 'Edit prospect' : 'Add prospect'} footer={<><button className="btn-outline" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save} disabled={busy}><Save className="h-4 w-4" /> Save</button></>}>
+      {place && <p className="mb-4 rounded-xl bg-brand-50 p-3 text-sm">There were no contact details to copy from a website of their own, so fill in what you know. Shown on Google Maps: <b>{place.name}</b>{place.phone && <>, {place.phone}</>}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         {text('name', 'Business name', { required: true })}
         {text('category', 'Business type')}
