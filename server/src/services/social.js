@@ -10,7 +10,8 @@ const { notifyRoles } = require('./push');
 
 const VERSION = 'v27.0';
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
-const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'business_management'];
+// business_management is left out: Meta rejects the login when the app does not have that permission
+const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (v) => String(v || '').slice(0, 500);
 
@@ -59,33 +60,95 @@ async function tokenFromCode(code) {
   return r.access_token;
 }
 
-/** Page tokens made from a long-lived user token have no expiry date */
+async function all(path, params, token) {
+  const out = [];
+  let after;
+  do {
+    const r = await graph('get', path, { limit: 100, ...params, ...(after ? { after } : {}) }, token);
+    out.push(...(r.data || []));
+    after = r.paging?.next ? r.paging.cursors?.after : null;
+  } while (after);
+  return out;
+}
+
+/** Permissions, expiry and granted accounts. Null when the token belongs to another Meta app. */
+async function inspect(token) {
+  const s = await getSettings(true);
+  if (!s.meta_app_id || !s.meta_app_secret) return null;
+  try {
+    const { data } = await graph('get', 'debug_token', { input_token: token }, `${s.meta_app_id}|${s.meta_app_secret}`);
+    return data?.is_valid ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+const PAGE_FIELDS = 'id,name,access_token,picture{url},instagram_business_account{id,username,profile_picture_url}';
+
+/** me/accounts can leave out Pages owned by a business portfolio, so granted and portfolio Pages are looked up too */
+async function findPages(token, info) {
+  const pages = new Map((await all('me/accounts', { fields: PAGE_FIELDS }, token)).map((p) => [p.id, p]));
+  const problems = [];
+  const ids = new Set((info?.granular_scopes || []).filter((g) => g.scope.startsWith('pages_')).flatMap((g) => g.target_ids || []));
+  if (!pages.size && !ids.size && info?.scopes?.includes('business_management')) {
+    try {
+      for (const b of await all('me/businesses', { fields: 'id' }, token)) {
+        for (const edge of ['owned_pages', 'client_pages']) {
+          try {
+            (await all(`${b.id}/${edge}`, { fields: 'id' }, token)).forEach((p) => ids.add(p.id));
+          } catch (e) { problems.push(e.message); }
+        }
+      }
+    } catch (e) { problems.push(e.message); }
+  }
+  for (const id of ids) {
+    if (pages.get(id)?.access_token) continue;
+    try {
+      pages.set(id, await graph('get', id, { fields: PAGE_FIELDS }, token));
+    } catch (e) { problems.push(e.message); }
+  }
+  return { pages: [...pages.values()], problems };
+}
+
+/** Says what to change in Facebook when no Page could be connected */
+function noPagesReason(info, pages, problems, configId) {
+  const missing = info?.scopes ? SCOPES.filter((x) => x.startsWith('pages_') && !info.scopes.includes(x)) : [];
+  if (missing.length) {
+    return `Facebook did not grant ${missing.join(', ')}. ${configId
+      ? `Login configuration ${configId} does not include them. Clear "Login configuration ID" in Settings > Integrations > Facebook & Instagram, save, then connect again.`
+      : 'Add them to the Meta app under Use cases, then connect again and allow every permission.'}`;
+  }
+  if (pages.length) return `Facebook shared ${pages.map((p) => p.name).join(', ')} without permission to post. Your Facebook profile needs full control of the Page.`;
+  if (problems.length) return `The Page could not be opened: ${problems[0]}`;
+  return 'No Facebook Page was shared. Connect again, choose "Edit settings" (or "Edit access") in the Facebook window and tick your Page, its business portfolio and the Instagram account. Your Facebook profile must have full control of the Page.';
+}
+
+/** Page tokens made from a long-lived user token have no expiry date. Returns { count, reason }. */
 async function importAccounts(userToken, userId) {
   const s = await getSettings(true);
   let token = userToken;
   if (s.meta_app_id && s.meta_app_secret) {
     token = (await graph('get', 'oauth/access_token', { grant_type: 'fb_exchange_token', client_id: s.meta_app_id, client_secret: s.meta_app_secret, fb_exchange_token: userToken })).access_token;
   }
+  const info = await inspect(token);
+  const { pages, problems } = await findPages(token, info);
   const accounts = [];
-  let after;
-  do {
-    const r = await graph('get', 'me/accounts', { fields: 'id,name,access_token,picture{url},instagram_business_account{id,username,profile_picture_url}', limit: 100, ...(after ? { after } : {}) }, token);
-    for (const p of r.data || []) {
-      if (!p.access_token) continue;
-      accounts.push(['facebook', p.id, p.name, p.picture?.data?.url || null, p.access_token, userId]);
-      const ig = p.instagram_business_account;
-      if (ig) accounts.push(['instagram', ig.id, ig.username, ig.profile_picture_url || null, p.access_token, userId]);
-    }
-    after = r.paging?.next ? r.paging.cursors?.after : null;
-  } while (after);
-  if (accounts.length) {
-    await query(
-      `INSERT INTO social_accounts (platform, external_id, name, picture, access_token, connected_by) VALUES ?
-       ON DUPLICATE KEY UPDATE name = VALUES(name), picture = VALUES(picture), access_token = VALUES(access_token), connected_by = VALUES(connected_by), status = 'active', last_error = NULL`,
-      [accounts]
-    );
+  for (const p of pages) {
+    if (!p.access_token) continue;
+    accounts.push(['facebook', p.id, p.name, p.picture?.data?.url || null, p.access_token, userId]);
+    const ig = p.instagram_business_account;
+    if (ig) accounts.push(['instagram', ig.id, ig.username, ig.profile_picture_url || null, p.access_token, userId]);
   }
-  return accounts.length;
+  if (!accounts.length) {
+    console.warn('[social] no Page to connect', JSON.stringify({ type: info?.type, scopes: info?.scopes, granular: info?.granular_scopes, pages: pages.length, problems }));
+    return { count: 0, reason: noPagesReason(info, pages, problems, s.meta_login_config_id) };
+  }
+  await query(
+    `INSERT INTO social_accounts (platform, external_id, name, picture, access_token, connected_by) VALUES ?
+     ON DUPLICATE KEY UPDATE name = VALUES(name), picture = VALUES(picture), access_token = VALUES(access_token), connected_by = VALUES(connected_by), status = 'active', last_error = NULL`,
+    [accounts]
+  );
+  return { count: accounts.length };
 }
 
 // ---------------------------------------------------------------------------- publishing
@@ -210,4 +273,4 @@ async function processSocialPosts() {
   }
 }
 
-module.exports = { GRAPH, graph, publicBase, publicMediaUrl, loginUrl, tokenFromCode, importAccounts, validatePost, processSocialPosts };
+module.exports = { all, inspect, GRAPH, graph, publicBase, publicMediaUrl, loginUrl, tokenFromCode, importAccounts, validatePost, processSocialPosts };

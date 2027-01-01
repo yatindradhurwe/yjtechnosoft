@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 const { getSettings, setSettings } = require('../utils/settings');
 const { HttpError } = require('../middleware/error');
-const { graph, publicBase, loginUrl } = require('./social');
+const { graph, publicBase, loginUrl, all, inspect } = require('./social');
 
 // business_management is left out: Meta rejects the login when the app does not have that permission
 const SCOPES = ['whatsapp_business_management', 'whatsapp_business_messaging'];
@@ -16,29 +16,6 @@ const pending = new Map();
 
 const appToken = (s) => (s.meta_app_id && s.meta_app_secret ? `${s.meta_app_id}|${s.meta_app_secret}` : null);
 const loginLink = async (state) => loginUrl(state, { scopes: SCOPES, configId: (await getSettings(true)).whatsapp_login_config_id });
-
-async function all(path, params, token) {
-  const out = [];
-  let after;
-  do {
-    const r = await graph('get', path, { limit: 100, ...params, ...(after ? { after } : {}) }, token);
-    out.push(...(r.data || []));
-    after = r.paging?.next ? r.paging.cursors?.after : null;
-  } while (after);
-  return out;
-}
-
-/** Expiry and granted accounts. Null when the token belongs to another Meta app. */
-async function inspect(token) {
-  const app = appToken(await getSettings(true));
-  if (!app) return null;
-  try {
-    const { data } = await graph('get', 'debug_token', { input_token: token }, app);
-    return data?.is_valid ? data : null;
-  } catch {
-    return null;
-  }
-}
 
 async function findNumbers(token, info) {
   const wabas = new Set((info?.granular_scopes || []).filter((g) => g.scope.startsWith('whatsapp_business_')).flatMap((g) => g.target_ids || []));

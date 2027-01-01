@@ -36,12 +36,13 @@ router.post('/connect-token', adminOnly, asyncHandler(async (req, res) => {
   const token = String(req.body.token || '').trim();
   if (!token) throw new HttpError(400, 'Paste an access token');
   let count;
+  let reason;
   try {
-    count = await S.importAccounts(token, req.user.id);
+    ({ count, reason } = await S.importAccounts(token, req.user.id));
   } catch (e) {
     throw new HttpError(400, `Facebook: ${e.message}`);
   }
-  if (!count) throw new HttpError(400, 'This token does not give access to any Facebook Page');
+  if (!count) throw new HttpError(400, `This token does not give access to any Facebook Page. ${reason}`);
   res.json({ message: `${count} account(s) connected` });
 }));
 
@@ -196,8 +197,8 @@ publicRouter.get('/callback', asyncHandler(async (req, res) => {
       const out = await W.begin(await S.tokenFromCode(String(req.query.code)), state.uid);
       return back(out.numbers ? { wa: 'choose' } : { wa: 'connected', ...(out.warning ? { warning: out.warning.slice(0, 500) } : {}) });
     }
-    const count = await S.importAccounts(await S.tokenFromCode(String(req.query.code)), state.uid);
-    return back(count ? { connected: count } : { error: 'No Facebook Page was shared. Connect again and select your Page and Instagram account.' });
+    const { count, reason } = await S.importAccounts(await S.tokenFromCode(String(req.query.code)), state.uid);
+    return back(count ? { connected: count } : { error: reason.slice(0, 500) });
   } catch (e) {
     return back({ error: `Facebook: ${e.message}`.slice(0, 300) });
   }
