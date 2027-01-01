@@ -56,7 +56,7 @@ export const lines = (s = '') => String(s || '').split('\n').map((x) => x.trim()
 export const initials = (name = '') => name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
 export const waLink = (phone, text = '') => {
-  let p = String(phone || '').replace(/\D/g, '');
+  let p = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
   if (p.length === 10) p = `91${p}`;
   return `https://wa.me/${p}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
 };

@@ -142,4 +142,16 @@ async function readWebsite(raw) {
   return { name: out.name.slice(0, 190) || site, website: home.url.origin, email: out.emails[0]?.slice(0, 190) || null, phone: out.phones[0]?.slice(0, 30) || null, whatsapp: out.whatsapps[0] || null };
 }
 
-module.exports = { searchPlaces, readWebsite, extractContacts, checkUrl, publicIp };
+const CACHE_MS = 30 * 60 * 1000;
+const cache = new Map();
+/** readWebsite, remembered for a while: a search looks the details up and saving needs them again */
+async function websiteContacts(url) {
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+  const data = await readWebsite(url);
+  if (cache.size >= 500) cache.delete(cache.keys().next().value);
+  cache.set(url, { at: Date.now(), data });
+  return data;
+}
+
+module.exports = { searchPlaces, readWebsite, websiteContacts, extractContacts, checkUrl, publicIp };

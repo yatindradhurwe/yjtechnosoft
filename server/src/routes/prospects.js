@@ -7,6 +7,9 @@ const { asyncHandler, HttpError } = require('../middleware/error');
 const { getSettings } = require('../utils/settings');
 const P = require('../services/prospects');
 const W = require('../services/whatsappCampaigns');
+const C = require('../services/campaigns');
+const { sendSMS, normalisePhone, smtpReady } = require('../services/notify');
+const { renderTemplate } = require('../utils/helpers');
 
 const router = express.Router();
 router.use(authenticate, authorize('accounts'));
@@ -19,24 +22,36 @@ router.post('/search', asyncHandler(async (req, res) => {
   if (q.length < 3) throw new HttpError(400, 'Type what to look for, e.g. "dentists in Indore"');
   const out = await P.searchPlaces({ q, pageToken: req.body.page_token });
   const ids = out.places.map((p) => p.place_id);
-  const saved = new Set(ids.length ? (await query('SELECT place_id FROM prospects WHERE place_id IN (?)', [ids])).map((r) => r.place_id) : []);
-  res.json({ ...out, places: out.places.map((p) => ({ ...p, saved: saved.has(p.place_id) })) });
+  const saved = new Map(ids.length ? (await query('SELECT id, place_id, email, phone, whatsapp FROM prospects WHERE place_id IN (?)', [ids])).map((r) => [r.place_id, r]) : []);
+  res.json({ ...out, places: out.places.map((p) => ({ ...p, prospect: saved.get(p.place_id) || null })) });
+}));
+
+/** Contact details on a business's own website, for showing in the results. Nothing is saved. */
+router.post('/website-contacts', asyncHandler(async (req, res) => {
+  if (!req.body.website) throw new HttpError(400, 'No website');
+  try {
+    const { email, phone, whatsapp } = await P.websiteContacts(String(req.body.website));
+    res.json({ email, phone, whatsapp });
+  } catch (e) {
+    res.json({ error: e.message });
+  }
 }));
 
 /** Save one search result using the contact details on the business's own website */
 router.post('/from-website', asyncHandler(async (req, res) => {
   const { place_id, website, category } = req.body;
   if (!website) throw new HttpError(400, 'No website');
-  if (place_id && (await one('SELECT 1 FROM prospects WHERE place_id = ?', [place_id]))) return res.json({ saved: true, message: 'Already saved' });
+  const existing = place_id && (await one('SELECT id, email, phone, whatsapp FROM prospects WHERE place_id = ?', [place_id]));
+  if (existing) return res.json({ saved: true, message: 'Already saved', prospect: existing });
   let c;
   try {
-    c = await P.readWebsite(String(website));
+    c = await P.websiteContacts(String(website));
   } catch (e) {
     return res.json({ saved: false, message: `Could not read the website (${e.message})` });
   }
   if (!c.email && !c.phone && !c.whatsapp) return res.json({ saved: false, message: 'No contact details on the website' });
-  await query('INSERT INTO prospects SET ?', [{ ...c, place_id: place_id || null, category: String(category || '').slice(0, 120) || null, source: 'website', created_by: req.user.id }]);
-  return res.status(201).json({ saved: true, message: [c.email, c.whatsapp || c.phone].filter(Boolean).join(' · ') });
+  const { insertId } = await query('INSERT INTO prospects SET ?', [{ ...c, place_id: place_id || null, category: String(category || '').slice(0, 120) || null, source: 'website', created_by: req.user.id }]);
+  return res.status(201).json({ saved: true, message: 'Saved', prospect: { id: insertId, email: c.email, phone: c.phone, whatsapp: c.whatsapp } });
 }));
 
 // ------------------------------------------------------------------ saved prospects
@@ -96,6 +111,66 @@ router.post('/delete', asyncHandler(async (req, res) => {
   if (!ids.length) throw new HttpError(400, 'Nothing selected');
   const r = await query('DELETE FROM prospects WHERE id IN (?)', [ids]);
   res.json({ message: `${r.affectedRows} prospect(s) deleted` });
+}));
+
+// ------------------------------------------------------------------ direct email / SMS
+router.get('/channels', asyncHandler(async (req, res) => {
+  const s = await getSettings(true);
+  res.json({ email: smtpReady(s), sms: !!s.sms_provider && s.sms_provider !== 'none' });
+}));
+
+const SMS_MAX = 100;
+// SMS cannot reach landlines
+const mobileOf = (p) => [p.whatsapp, p.phone].map((x) => normalisePhone(x)).find((n) => (n.startsWith('91') ? /^91[6-9]\d{9}$/ : /^\d{11,15}$/).test(n));
+
+router.post('/message', asyncHandler(async (req, res) => {
+  const { channel } = req.body;
+  const message = String(req.body.message || '').trim();
+  const ids = [...new Set((Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Boolean))];
+  // an empty list would mean "every prospect" to the campaign audience
+  if (!ids.length) throw new HttpError(400, 'Nobody selected');
+  if (!message) throw new HttpError(400, 'Write a message');
+  const s = await getSettings(true);
+
+  if (channel === 'email') {
+    const subject = String(req.body.subject || '').trim().slice(0, 200);
+    if (!subject) throw new HttpError(400, 'Write a subject');
+    if (!smtpReady(s)) throw new HttpError(400, 'Email (SMTP) is not set up in Settings › Integrations');
+    // sent as a campaign, which adds the unsubscribe link, skips unsubscribed people and limits the speed
+    const body = message.split(/\n{2,}/).map((x) => `<p>${C.escapeHtml(x).replace(/\n/g, '<br>')}</p>`).join('');
+    const campaign = { name: `Direct: ${subject}`.slice(0, 200), subject, body, format: 'layout', audience: JSON.stringify({ sources: ['prospects'], prospect_ids: ids }), status: 'draft', created_by: req.user.id };
+    const { insertId } = await query('INSERT INTO email_campaigns SET ?', [campaign]);
+    const count = await C.launchCampaign({ ...campaign, id: insertId });
+    if (!count) {
+      await query('DELETE FROM email_campaigns WHERE id = ?', [insertId]);
+      throw new HttpError(400, 'Nobody to email: no address, unsubscribed, or marked not interested');
+    }
+    return res.json({ message: `Sending email to ${count} business(es)`, campaign_id: insertId });
+  }
+
+  if (channel !== 'sms') throw new HttpError(400, 'Invalid channel');
+  if (!s.sms_provider || s.sms_provider === 'none') throw new HttpError(400, 'Set up an SMS provider in Settings › Integrations first');
+  if (ids.length > SMS_MAX) throw new HttpError(400, `Send to at most ${SMS_MAX} businesses at a time`);
+  const stopped = new Set((await query('SELECT phone FROM whatsapp_opt_outs')).map((r) => r.phone));
+  const people = new Map();
+  (await query("SELECT id, name, phone, whatsapp FROM prospects WHERE id IN (?) AND status <> 'not_interested'", [ids])).forEach((p) => {
+    const phone = mobileOf(p);
+    if (phone && !stopped.has(phone) && !people.has(phone)) people.set(phone, p);
+  });
+  if (!people.size) throw new HttpError(400, 'Nobody to text: no mobile number, asked to stop, or marked not interested');
+  const queue = [...people];
+  const sent = [];
+  let error;
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    for (let x = queue.shift(); x; x = queue.shift()) {
+      const [phone, p] = x;
+      const r = await sendSMS({ to: `+${phone}`, message: renderTemplate(message, { company: p.name, company_name: s.company_name }), refType: 'prospect', refId: p.id, userId: req.user.id });
+      if (r.ok) sent.push(p.id); else error = r.error;
+    }
+  }));
+  if (!sent.length) throw new HttpError(400, `SMS failed: ${error}`);
+  await query("UPDATE prospects SET status = 'contacted' WHERE id IN (?) AND status = 'new'", [sent]);
+  return res.json({ message: `SMS sent to ${sent.length} of ${people.size}${error ? `. Last error: ${error}` : ''}` });
 }));
 
 // ------------------------------------------------------------------ WhatsApp campaigns

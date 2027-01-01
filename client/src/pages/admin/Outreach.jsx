@@ -1,13 +1,81 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { MapPin, Search, Save, Contact, Plus, Mail, MessageCircle, Pencil, Trash2, ExternalLink, Pause, Play, Ban, Send, AlertTriangle } from 'lucide-react';
+import { MapPin, Search, Save, Contact, Plus, Mail, MessageCircle, Pencil, Trash2, ExternalLink, Pause, Play, Ban, Send, AlertTriangle, Smartphone } from 'lucide-react';
 import api, { API_BASE, errMsg } from '../../lib/api';
 import useFetch from '../../lib/useFetch';
 import { cn, num, titleCase, waLink } from '../../lib/utils';
 import { PageHeader, Field, Spinner, Modal, StatusBadge, EmptyState, Pagination, SearchInput, Switch, Tabs, useConfirm } from '../../components/ui';
 import DataTable from '../../components/ui/DataTable';
 import { MediaPicker } from './Social';
+
+/* ====================================================================== direct message */
+const digitsOf = (x) => {
+  const d = String(x || '').replace(/\D/g, '').replace(/^0+/, '');
+  return d.length === 10 ? `91${d}` : d;
+};
+// Google writes Indian mobiles as "098765 43210" and landlines as "0731 234 5678"; the digits alone can look the same
+const isLandline = (x) => /^0\d+[ -]/.test(String(x || '')) && !/^0\d{5} \d{5}$/.test(x);
+/** Mobile number in international digits, or '' (landlines cannot get SMS or WhatsApp) */
+const mobile = (...phones) => {
+  const landlines = phones.filter(isLandline).map(digitsOf);
+  return phones.map(digitsOf).find((d) => !landlines.includes(d) && (d.startsWith('91') ? /^91[6-9]\d{9}$/ : /^\d{11,15}$/).test(d)) || '';
+};
+const host = (url) => String(url || '').replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#]/)[0];
+const CHANNELS = { email: { label: 'Email', icon: Mail }, whatsapp: { label: 'WhatsApp', icon: MessageCircle }, sms: { label: 'SMS', icon: Smartphone } };
+
+/** people: [{ id (saved prospect, if any), name, email, mobile }] */
+function DirectMessage({ channel, people, onClose, onSent }) {
+  const { data: ready } = useFetch('/prospects/channels');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const email = channel === 'email';
+  const list = people.filter((p) => (email ? p.email : p.mobile));
+  const ids = list.map((p) => p.id).filter(Boolean);
+  const canSend = channel !== 'whatsapp' && ready?.[channel] && ids.length > 0;
+  const byHand = canSend ? list.filter((p) => !p.id) : list;
+  const textFor = (p) => message.replace(/\{\{\s*company\s*\}\}/g, p.name);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post('/prospects/message', { channel, ids, subject, message });
+      toast.success(data.message, { duration: 7000 });
+      onSent();
+    } catch (e) {
+      toast.error(errMsg(e), { duration: 8000 });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title={`${CHANNELS[channel].label} to ${list.length === 1 ? list[0].name : `${num(list.length)} businesses`}`} footer={<><button className="btn-outline" onClick={onClose}>Close</button>{canSend && <button className="btn-primary" onClick={send} disabled={busy || !message.trim() || (email && !subject.trim())}>{busy ? <Spinner className="h-4 w-4 text-white" /> : <Send className="h-4 w-4" />} Send to {num(ids.length)}</button>}</>}>
+      <div className="space-y-4">
+        {list.length < people.length && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{people.length - list.length} selected without {email ? 'an email address' : 'a mobile number'} will be left out.</p>}
+        {ready && !email && channel === 'sms' && !ready.sms && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">No SMS provider is set up, so messages open in your own phone’s SMS app. To send from here, add one in <Link className="underline" to="/admin/settings">Settings › Integrations</Link>.</p>}
+        {ready && email && !ready.email && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Email (SMTP) is not set up in <Link className="underline" to="/admin/settings">Settings › Integrations</Link>.</p>}
+        {email && <Field label="Subject" required><input className="input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
+        <Field label="Message" required hint={`Type {{company}} to insert the business name.${email ? ' Your header and an unsubscribe link are added.' : ''}${channel === 'sms' ? ` ${message.length} characters. In India, marketing SMS must match a DLT-approved template.` : ''}`}>
+          <textarea className="input min-h-[150px]" value={message} onChange={(e) => setMessage(e.target.value)} />
+        </Field>
+        {!email && byHand.length > 0 && (
+          <div>
+            <p className="mb-2 text-sm text-slate-500">{channel === 'whatsapp' ? 'Opens each chat with your message filled in; press send in WhatsApp.' : canSend ? 'These numbers are only on Google Maps, so open them on this device.' : 'Opens each message filled in on this device.'}</p>
+            <ul className="max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+              {byHand.map((p) => (
+                <li key={p.mobile + p.name} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <span>{p.name} <span className="text-slate-500">+{p.mobile}</span></span>
+                  <a className={cn('btn-outline btn-sm shrink-0', !message.trim() && 'pointer-events-none opacity-50')} aria-disabled={!message.trim()} href={channel === 'whatsapp' ? waLink(p.mobile, textFor(p)) : `sms:+${p.mobile}?body=${encodeURIComponent(textFor(p))}`} {...(channel === 'whatsapp' ? { target: '_blank', rel: 'noreferrer' } : {})}>Open</a>
+                </li>
+              ))}
+            </ul>
+            {channel === 'whatsapp' && ids.length > 0 && <p className="mt-2 text-xs text-slate-500">For businesses that agreed to WhatsApp marketing, you can <Link className="text-brand-700 underline" to="/admin/whatsapp-campaigns" state={{ ids }}>send a template campaign</Link> instead.</p>}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
 
 /* ====================================================================== find businesses */
 export function FindBusinesses() {
@@ -19,6 +87,26 @@ export function FindBusinesses() {
   const [state, setState] = useState({});
   const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState(null);
+  const [contacts, setContacts] = useState({});
+  const [msg, setMsg] = useState(null);
+  const run = useRef(0);
+  useEffect(() => () => { run.current += 1; }, []);
+
+  /** Reads the email and phone from each website, a few at a time, until another search starts */
+  const lookUp = async (list, id) => {
+    const queue = list.filter((p) => p.website && !p.prospect);
+    const put = (p, v) => run.current === id && setContacts((c) => ({ ...c, [p.place_id]: v }));
+    queue.forEach((p) => put(p, { busy: true }));
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let p = queue.shift(); p && run.current === id; p = queue.shift()) {
+        try {
+          put(p, (await api.post('/prospects/website-contacts', { website: p.website })).data);
+        } catch (e) {
+          put(p, { error: errMsg(e) });
+        }
+      }
+    }));
+  };
 
   const search = async (more) => {
     setBusy(true);
@@ -26,7 +114,8 @@ export function FindBusinesses() {
       const q = more ? res.q : [what.trim(), where.trim()].filter(Boolean).join(' in ');
       const { data } = await api.post('/prospects/search', { q, page_token: more ? res.next : undefined });
       setRes({ q, next: data.next, places: more ? [...res.places, ...data.places] : data.places });
-      if (!more) { setSel([]); setState({}); }
+      if (!more) { run.current += 1; setSel([]); setState({}); setContacts({}); }
+      lookUp(data.places, run.current);
     } catch (e) {
       toast.error(errMsg(e), { duration: 8000 });
     } finally {
@@ -34,19 +123,25 @@ export function FindBusinesses() {
     }
   };
   const places = res?.places || [];
-  const isSaved = (p) => p.saved || state[p.place_id]?.saved;
-  const selectable = places.filter((p) => p.website && !isSaved(p));
-  const saveSelected = async () => {
+  const prospectOf = (p) => state[p.place_id]?.prospect || p.prospect;
+  const isSaved = (p) => !!prospectOf(p) || state[p.place_id]?.saved;
+  const selectable = places.filter((p) => p.website || prospectOf(p));
+  const person = (p, prospect = prospectOf(p)) => {
+    const c = prospect || contacts[p.place_id] || {};
+    return { id: prospect?.id, name: p.name, email: c.email, mobile: mobile(c.whatsapp, c.phone, p.phone) };
+  };
+  /** Returns the saved prospects by place id, including those saved earlier */
+  const save = async (list) => {
     setSaving(true);
-    const queue = selectable.filter((p) => sel.includes(p.place_id));
-    let saved = 0;
+    const out = Object.fromEntries(list.filter(prospectOf).map((p) => [p.place_id, prospectOf(p)]));
+    const queue = list.filter((p) => p.website && !isSaved(p));
     const worker = async () => {
       for (let p = queue.shift(); p; p = queue.shift()) {
         const id = p.place_id;
         setState((s) => ({ ...s, [id]: { busy: true } }));
         try {
           const { data } = await api.post('/prospects/from-website', { place_id: id, website: p.website, category: what.trim() });
-          if (data.saved) saved += 1;
+          if (data.prospect) out[id] = data.prospect;
           setState((s) => ({ ...s, [id]: data }));
         } catch (e) {
           setState((s) => ({ ...s, [id]: { saved: false, message: errMsg(e) } }));
@@ -54,9 +149,27 @@ export function FindBusinesses() {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    setSel([]);
     setSaving(false);
-    toast.success(`${saved} prospect(s) saved`);
+    return out;
+  };
+  const selected = selectable.filter((p) => sel.includes(p.place_id));
+  const unsaved = selected.filter((p) => !isSaved(p));
+  const saveSelected = async () => {
+    const out = await save(unsaved);
+    setSel([]);
+    toast.success(`${Object.keys(out).length} prospect(s) saved`);
+  };
+  /** Email and SMS are sent by the server to saved prospects, so those are saved first */
+  const message = async (channel, list) => {
+    const out = channel === 'whatsapp' ? {} : await save(list);
+    const people = list.map((p) => {
+      const saved = out[p.place_id] || prospectOf(p);
+      const who = person(p, saved);
+      // the server only knows saved numbers, not the one shown by Google
+      return channel === 'sms' && ![saved?.whatsapp, saved?.phone].some((x) => x && digitsOf(x) === who.mobile) ? { ...who, id: undefined } : who;
+    });
+    if (!people.some((p) => (channel === 'email' ? p.email : p.mobile))) return toast.error(channel === 'email' ? 'No email address found' : 'No mobile number found');
+    return setMsg({ channel, people });
   };
 
   return (
@@ -70,18 +183,25 @@ export function FindBusinesses() {
       {res && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" checked={selectable.length > 0 && selectable.every((p) => sel.includes(p.place_id))} onChange={(e) => setSel(e.target.checked ? selectable.map((p) => p.place_id) : [])} /> Select all with a website</label>
-            <button className="btn-primary btn-sm" disabled={!sel.length || saving} onClick={saveSelected}>{saving ? <Spinner className="h-4 w-4 text-white" /> : <Save className="h-4 w-4" />} Save {sel.length || ''} as prospects</button>
-            <span className="ml-auto text-xs text-slate-500">Results from Google Maps. Not stored: only details from the business's own website are saved.</span>
+            <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" checked={selectable.length > 0 && selectable.every((p) => sel.includes(p.place_id))} onChange={(e) => setSel(e.target.checked ? selectable.map((p) => p.place_id) : [])} /> Select all</label>
+            <button className="btn-primary btn-sm" disabled={!unsaved.length || saving} onClick={saveSelected}>{saving ? <Spinner className="h-4 w-4 text-white" /> : <Save className="h-4 w-4" />} Save {unsaved.length || ''} as prospects</button>
+            {Object.entries(CHANNELS).map(([k, { label, icon: Icon }]) => <button key={k} className="btn-outline btn-sm" disabled={!selected.length || saving} onClick={() => message(k, selected)}><Icon className="h-4 w-4" /> {label}</button>)}
+            <span className="ml-auto text-xs text-slate-500">Results from Google Maps, emails from each business's own website. Only the website details are saved.</span>
           </div>
           <DataTable
             rows={places.map((p) => ({ ...p, id: p.place_id }))}
             empty={<EmptyState title="No businesses found" text="Try a different business type or a larger area." icon={MapPin} />}
             columns={[
-              { key: 's', label: '', render: (p) => <input type="checkbox" aria-label={`Select ${p.name}`} className="accent-brand-600" disabled={!p.website || isSaved(p) || saving} checked={sel.includes(p.id)} onChange={() => setSel((s) => (s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id]))} /> },
+              { key: 's', label: '', render: (p) => <input type="checkbox" aria-label={`Select ${p.name}`} className="accent-brand-600" disabled={!(p.website || prospectOf(p)) || saving} checked={sel.includes(p.id)} onChange={() => setSel((s) => (s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id]))} /> },
               { key: 'name', label: 'Business', render: (p) => <div className="max-w-sm"><a href={p.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium hover:text-brand-700">{p.name} <ExternalLink className="h-3 w-3" /></a><p className="text-xs text-slate-500">{p.address}</p></div> },
-              { key: 'phone', label: 'Phone', render: (p) => <span className="whitespace-nowrap">{p.phone || '—'}</span> },
-              { key: 'website', label: 'Website', render: (p) => (p.website ? <a className="text-brand-700 hover:underline" href={p.website} target="_blank" rel="noreferrer">Open</a> : '—') },
+              { key: 'email', label: 'Email', render: (p) => {
+                const c = prospectOf(p) || contacts[p.id];
+                if (c?.busy) return <Spinner className="h-4 w-4" />;
+                if (c?.email) return <a className="text-brand-700 hover:underline" href={`mailto:${c.email}`}>{c.email}</a>;
+                return <span className="text-slate-400" title={c?.error}>{p.website ? 'Not found' : '—'}</span>;
+              } },
+              { key: 'phone', label: 'Phone', render: (p) => { const c = prospectOf(p) || contacts[p.id]; return <span className="whitespace-nowrap">{p.phone || c?.phone || c?.whatsapp || '—'}</span>; } },
+              { key: 'website', label: 'Website', render: (p) => (p.website ? <a className="text-brand-700 hover:underline" href={p.website} target="_blank" rel="noreferrer">{host(p.website)}</a> : '—') },
               { key: 'rating', label: 'Rating', render: (p) => (p.rating ? `${p.rating} (${num(p.reviews)})` : '—') },
               { key: 'r', label: 'Saved', render: (p) => {
                 const st = state[p.id];
@@ -89,12 +209,24 @@ export function FindBusinesses() {
                 if (isSaved(p)) return <span className="text-sm text-emerald-700">{st?.message || 'Saved'}</span>;
                 return <div className="text-sm">{st && <p className="text-amber-700">{st.message}</p>}{(!p.website || st) && <button className="font-medium text-brand-700 hover:underline" onClick={() => setManual({ ...BLANK, place_id: p.id })}>Add by hand</button>}</div>;
               } },
+              { key: 'send', label: 'Send', render: (p) => {
+                const who = person(p);
+                return (
+                  <div className="flex gap-1">
+                    {Object.entries(CHANNELS).map(([k, { label, icon: Icon }]) => {
+                      const ok = k === 'email' ? who.email : who.mobile;
+                      return <button key={k} type="button" className="rounded-lg p-2 text-brand-700 hover:bg-brand-50 disabled:text-slate-300 disabled:hover:bg-transparent" title={ok ? `Send ${label}` : `No ${k === 'email' ? 'email address' : 'mobile number'}`} aria-label={`${label} ${p.name}`} disabled={!ok || saving} onClick={() => message(k, [p])}><Icon className="h-4 w-4" /></button>;
+                    })}
+                  </div>
+                );
+              } },
             ]}
             footer={res.next && <div className="p-4 text-center"><button className="btn-outline" disabled={busy} onClick={() => search(true)}>{busy && <Spinner className="h-4 w-4" />} Load more</button></div>}
           />
         </>
       )}
-      {manual && <ProspectEditor value={manual} onClose={() => setManual(null)} onSaved={() => { setState((s) => ({ ...s, [manual.place_id]: { saved: true, message: 'Saved' } })); setManual(null); }} />}
+      {msg && <DirectMessage {...msg} onClose={() => setMsg(null)} onSent={() => { setMsg(null); setSel([]); }} />}
+      {manual && <ProspectEditor value={manual} onClose={() => setManual(null)} onSaved={(prospect) => { setState((s) => ({ ...s, [manual.place_id]: { saved: true, message: 'Saved', prospect } })); setManual(null); }} />}
     </div>
   );
 }
@@ -112,7 +244,7 @@ function ProspectEditor({ value, onClose, onSaved }) {
     try {
       const { data } = await api[p.id ? 'put' : 'post'](`/prospects${p.id ? `/${p.id}` : ''}`, p);
       toast.success(data.message);
-      onSaved();
+      onSaved({ ...p, id: p.id || data.id });
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
