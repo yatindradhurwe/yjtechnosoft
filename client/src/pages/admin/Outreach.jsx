@@ -125,7 +125,6 @@ export function FindBusinesses() {
   const places = res?.places || [];
   const prospectOf = (p) => state[p.place_id]?.prospect || p.prospect;
   const isSaved = (p) => !!prospectOf(p) || state[p.place_id]?.saved;
-  const selectable = places.filter((p) => p.website || prospectOf(p));
   const person = (p, prospect = prospectOf(p)) => {
     const c = prospect || contacts[p.place_id] || {};
     return { id: prospect?.id, name: p.name, email: c.email, mobile: mobile(c.whatsapp, c.phone, p.phone) };
@@ -152,12 +151,17 @@ export function FindBusinesses() {
     setSaving(false);
     return out;
   };
-  const selected = selectable.filter((p) => sel.includes(p.place_id));
+  const selected = places.filter((p) => sel.includes(p.place_id));
   const unsaved = selected.filter((p) => !isSaved(p));
   const saveSelected = async () => {
+    // without a website there is nothing to copy, so those stay selected for adding by hand or messaging
+    const noSite = unsaved.filter((p) => !p.website);
     const out = await save(unsaved);
-    setSel([]);
-    toast.success(`${Object.keys(out).length} prospect(s) saved`);
+    setState((s) => ({ ...s, ...Object.fromEntries(noSite.map((p) => [p.place_id, { saved: false, message: 'No website, add the details yourself' }])) }));
+    setSel(noSite.map((p) => p.place_id));
+    const count = Object.keys(out).length;
+    if (count || !noSite.length) toast.success(`${count} prospect(s) saved`);
+    if (noSite.length) toast(`${noSite.length} without a website not saved. Use “Add as prospect” on each row to enter their details.`, { duration: 8000 });
   };
   /** Saves the website's contact details, or opens the form when there are none to save */
   const addOne = async (p) => {
@@ -192,7 +196,7 @@ export function FindBusinesses() {
       {res && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" checked={selectable.length > 0 && selectable.every((p) => sel.includes(p.place_id))} onChange={(e) => setSel(e.target.checked ? selectable.map((p) => p.place_id) : [])} /> Select all</label>
+            <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" disabled={!places.length || saving} checked={places.length > 0 && places.every((p) => sel.includes(p.place_id))} onChange={(e) => setSel(e.target.checked ? places.map((p) => p.place_id) : [])} /> Select all</label>
             <button className="btn-primary btn-sm" disabled={!unsaved.length || saving} onClick={saveSelected}>{saving ? <Spinner className="h-4 w-4 text-white" /> : <Save className="h-4 w-4" />} Save {unsaved.length || ''} as prospects</button>
             {Object.entries(CHANNELS).map(([k, { label, icon: Icon }]) => <button key={k} className="btn-outline btn-sm" disabled={!selected.length || saving} onClick={() => message(k, selected)}><Icon className="h-4 w-4" /> {label}</button>)}
             <span className="ml-auto text-xs text-slate-500">Results from Google Maps, emails from each business's own website. Only the website details are saved.</span>
@@ -201,7 +205,7 @@ export function FindBusinesses() {
             rows={places.map((p) => ({ ...p, id: p.place_id }))}
             empty={<EmptyState title="No businesses found" text="Try a different business type or a larger area." icon={MapPin} />}
             columns={[
-              { key: 's', label: '', render: (p) => <input type="checkbox" aria-label={`Select ${p.name}`} className="accent-brand-600" disabled={!(p.website || prospectOf(p)) || saving} checked={sel.includes(p.id)} onChange={() => setSel((s) => (s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id]))} /> },
+              { key: 's', label: '', render: (p) => <input type="checkbox" aria-label={`Select ${p.name}`} className="accent-brand-600" disabled={saving} checked={sel.includes(p.id)} onChange={() => setSel((s) => (s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id]))} /> },
               { key: 'name', label: 'Business', render: (p) => <div className="max-w-sm"><a href={p.maps_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium hover:text-brand-700">{p.name} <ExternalLink className="h-3 w-3" /></a><p className="text-xs text-slate-500">{p.address}</p></div> },
               { key: 'email', label: 'Email', render: (p) => {
                 const c = prospectOf(p) || contacts[p.id];
